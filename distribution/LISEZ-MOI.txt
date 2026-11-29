@@ -20,6 +20,9 @@ Il existe trois installateurs. Prends celui qui correspond à ta carte graphique
                                    et ses boutons marchent. Tu peux aussi lui écrire.
                                    Environ 100 Mo.
 
+Version RTX : elle est en TROIS fichiers (« Installer COVAS RTX.exe », « ...RTX-1.bin »
+et « ...RTX-2.bin »). Télécharge les trois dans le même dossier, puis lance le .exe.
+
 Tu peux changer d'avis : lance simplement un autre installateur, il remplace le
 précédent (tes réglages restent).
 

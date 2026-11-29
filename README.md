@@ -4,6 +4,18 @@ COVAS est un assistant vocal de bord pour **Elite Dangerous**, écrit en Python.
 
 > L'assistant n'est **pas génératif** : toutes ses réponses sont des répliques préenregistrées (voir `Backend/data/SCRIPT_VOIX.md` et `SCRIPT_CONVERSATIONS.md`).
 
+## ⬇️ Télécharger le COVAS
+
+**[→ Dernière version (page des téléchargements)](https://github.com/megalitht/Assistance-COVAS/releases/latest)** — rien d'autre à installer, ni Python ni bibliothèques.
+
+| Ta carte graphique | Fichier(s) à télécharger | Taille |
+|---|---|---|
+| 🟢 **NVIDIA RTX** (2060, 3070, 4070…) — le plus juste | `Installer COVAS RTX.exe` **+** `Installer COVAS RTX-1.bin` **+** `Installer COVAS RTX-2.bin` (les trois dans le même dossier) | 3,0 Go |
+| 🟡 **GTX** (970, 1060, 1660…), **AMD** ou **Intel** — léger et rapide | `Installer COVAS GTX.exe` | 1,6 Go |
+| ⚪ **Sans reconnaissance vocale** — alertes, interface, boutons | `Installer COVAS Alertes.exe` | 0,1 Go |
+
+Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le meilleur réglage. Mode d'emploi complet : [`distribution/LISEZ-MOI.txt`](distribution/LISEZ-MOI.txt).
+
 ---
 
 ## Fonctionnalités

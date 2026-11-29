@@ -8,6 +8,7 @@ construire_application.py — Fabrique l'application COVAS à partager : Applica
 
 Trois installateurs (distribution/covas.iss, Inno Setup 6), un par version (module/edition.py) :
   « Installer COVAS RTX.exe »     grand modèle vocal (le plus juste) + petit modèle de secours ;
+                                  coupé en .exe + .bin (GitHub refuse les fichiers de plus de 2 Go) ;
   « Installer COVAS GTX.exe »     petit modèle seulement : cartes plus anciennes (GTX 10xx, 16xx,
                                   9xx) ou PC sans carte NVIDIA, téléchargement bien plus léger ;
   « Installer COVAS Alertes.exe » sans reconnaissance vocale : alertes, interface et boutons.

@@ -48,6 +48,12 @@ WizardStyle=modern
 UninstallDisplayName=COVAS — Assistance de bord
 UninstallDisplayIcon={app}\COVAS.exe
 CloseApplications=yes
+#if Edition == "rtx"
+; GitHub refuse les fichiers de plus de 2 Go : l'installateur RTX (3 Go) est coupé en un .exe et
+; des morceaux .bin, à télécharger dans le même dossier (le .exe les retrouve tout seul)
+DiskSpanning=yes
+DiskSliceSize=1900000000
+#endif
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
