@@ -44,6 +44,16 @@ window.COVAS_DEMO = (() => {
         ['Ross 128', 'M', 8.71], ['Procyon', 'F', 9.93], ['Luyten\'s Star', 'M', 1.2], ['Sirius', 'A', 6.5]];
 
     const etapes = () => ROUTE.map(([systeme, classe, distance]) => ({ systeme, classe, distance, ravitaillable: 'KGBFOAM'.includes(classe) }));
+    // Même résumé que Backend/module/jeu/route.py (sauts et distance restants, progression)
+    const routeDemo = indice => {
+        const liste = etapes(), total = liste.reduce((t, e) => t + e.distance, 0);
+        const restante = liste.slice(indice + 1).reduce((t, e) => t + e.distance, 0);
+        return {
+            etapes: liste, distance_totale: total, indice_actuel: indice, sauts_restants: liste.length - 1 - indice,
+            nombre_sauts: liste.length - 1, distance_restante: restante, distance_parcourue: total - restante,
+            progression: (total - restante) / total, destination: liste[liste.length - 1].systeme, source: 'route',
+        };
+    };
 
     // Vaisseaux présentés à tour de rôle : un changement au chantier naval à chaque fin de boucle
     const VITRINE = [
@@ -71,7 +81,7 @@ window.COVAS_DEMO = (() => {
         },
     };
     // interface.html?demo=vrs ou ?demo=pied : aperçu de la vue de surface
-    const SCENE = ['vrs', 'pied', 'nomade', 'chasseur', 'chasse', 'explo'].find(s => s === new URLSearchParams(location.search).get('demo')) || null;
+    const SCENE = ['vrs', 'pied', 'nomade', 'chasseur', 'chasse', 'explo', 'carburant'].find(s => s === new URLSearchParams(location.search).get('demo')) || null;
 
     // Corps d'exemple pour les vues exploration, Nomad et pied à terre
     const biologie = (signaux, lignes, bonus) => {
@@ -101,6 +111,15 @@ window.COVAS_DEMO = (() => {
             session: { a_vendre: 8420300, corps: 23, exo: 9245000, exo_especes: 1, vendu: 0, exo_vendu: 0 },
         };
     };
+    // Réservoir (même forme que Backend/module/jeu/carburant.py, Reservoir.vue)
+    const carburantDemo = (niveau, restants = 6, capacite = 32, conso = 2.4) => {
+        const part = niveau / capacite, besoin = restants * conso;
+        return {
+            niveau, capacite, part, etat: part < 0.1 ? 'critique' : part < 0.25 ? 'bas' : 'ok', seuil_bas: 0.25, seuil_critique: 0.1,
+            conso, source: 'historique', historique: 10, sauts: Math.floor(niveau / conso), fsd_max: 5.2, collecteur: true,
+            route: restants ? { cible: 'destination', sauts: restants, besoin: Math.round(besoin * 10) / 10, suffisant: niveau >= besoin * 1.1 } : null,
+        };
+    };
     const verdictDemo = (code, libelle, tirer, conseil, prime = 0, extra = {}) => ({ code, libelle, tirer, conseil, prime, joueur: false, dangereux: false, gros: prime >= 500000, ...extra });
     const CIBLES_DEMO = [
         { vaisseau: 'Python', pilote: 'Lawrence Yuki', rang: 'Deadly', faction: 'Pikum Family', statut: 'Wanted', prime: 668764, boucliers: 100, coque: 100, verdict: verdictDemo('recherche', 'Recherché', true, 'Feu autorisé', 668764, { dangereux: true }) },
@@ -112,7 +131,10 @@ window.COVAS_DEMO = (() => {
     let actionCourante = null;       // réponse de la simulation aux boutons de l'interface
     let questionCourante = null;     // réponse de la simulation aux phrases écrites au COVAS
 
+    let recevoirDemo = null;
+    let externeDemo = null;          // état externe de la démo (la fiche EDSM reste quand on trace une route)
     function demarrer(recevoir) {
+        recevoirDemo = recevoir;
         let identifiant = 0, minuteries = [], derniere = null;
         let etat, status;
 
@@ -238,6 +260,19 @@ window.COVAS_DEMO = (() => {
             minuteries = [setInterval(() => majStatus({ cap: (status.cap + 4) % 360, altitude: Math.max(40, status.altitude - 25) }), 1200)];
         }
 
+        /** ?demo=carburant : le réservoir se vide (orange sous 25 %, rouge clignotant sous 10 %), puis le plein. */
+        function scenarioCarburant() {
+            Object.assign(status, { flags: D.vaisseau | D.boucliers | D.supercroisiere, carburant: 12 });
+            etat.carburant = carburantDemo(12);
+            recevoir({ type: 'etat', etat, historique: [] });
+            minuteries = [setInterval(() => {
+                const niveau = status.carburant <= 1 ? 32 : Math.round((status.carburant - 1.5) * 10) / 10;
+                majStatus({ carburant: niveau });
+                recevoir({ type: 'maj', section: 'carburant', donnees: (etat.carburant = carburantDemo(niveau)) });
+                if (niveau === 32) note('RefuelAll', 'station', 'Ravitaillement +31,0 t — 1 550 cr');
+            }, 1500)];
+        }
+
         function scenarioExplo() {
             Object.assign(status, { flags: D.vaisseau | D.boucliers | D.supercroisiere });
             recevoir({ type: 'etat', etat, historique: [] });
@@ -262,7 +297,7 @@ window.COVAS_DEMO = (() => {
                 vaisseau: { type, modele, nom, immat, coque: 1, boucliers: true, portee_saut: 31.42, soute_max: 32, carburant_max: 32, reserve_max: 0.63, rachat: 6234110, verriere_brisee: false, chasseur: null },
                 position: { systeme: 'Sol', corps: 'Mars', allegeance: 'Federation', economie: 'Raffinerie', gouvernement: 'Démocratie', securite: 'Sécurité haute', population: 22780919531, faction: 'Mother Gaia', amarre: false, station: null, corps_total: 40, corps_scannes: 12 },
                 status,
-                route: { etapes: etapes(), distance_totale: 43.1, indice_actuel: 0, prochain: { systeme: 'Alpha Centauri', classe: 'G', ravitaillable: true, sauts_restants: 7 } },
+                route: { ...routeDemo(0), prochain: { systeme: 'Alpha Centauri', classe: 'G', ravitaillable: true, sauts_restants: 6 } },
                 modules: { liste: MODULES(), releve: new Date().toISOString() },
                 soute: { total: 14, inventaire: [{ nom: 'Or', quantite: 8, vole: false }, { nom: 'Painite', quantite: 4, vole: false }, { nom: 'Générateurs', quantite: 2, vole: true }] },
                 cible: { verrouillee: false },
@@ -271,11 +306,63 @@ window.COVAS_DEMO = (() => {
                 proches: { etat: 'ok', systeme: 'Sol', rayon: 31.42, total: 7, liste: [['Alpha Centauri', 'G', 4.38], ['Barnard\'s Star', 'M', 5.95], ['Luhman 16', 'L', 6.57], ['Wolf 359', 'M', 7.78], ['Lalande 21185', 'M', 8.29], ['Sirius', 'A', 8.59], ['Duamta', 'M', 9.88]].map(([nom, classe, distance]) => ({ nom, classe, distance, ravitaillable: 'KGBFOAM'.includes(classe) })) },
             };
             etat.exploration = explorationDemo();
+            etat.carburant = carburantDemo(24.3, 7);
+            // Données externes (même forme que Backend/module/externe/service.py)
+            etat.externe = {
+                systeme: { etat: 'ok', systeme: 'Sol', connu: true, erreurs: [],
+                    stations: [{ nom: 'Abraham Lincoln', type: 'Orbis', plateforme: 'L', distance_ls: 497, services: ['Marché', 'Chantier naval', 'Équipement', 'Carburant', 'Réparation', 'Cartographie'] },
+                        { nom: 'Mars High', type: 'Orbis', plateforme: 'L', distance_ls: 723, services: ['Marché', 'Carburant', 'Réparation', 'Vista Genomics'] },
+                        { nom: 'Furukawa Enterprise', type: 'Avant-poste planétaire', plateforme: 'L', distance_ls: 157, services: ['Marché', 'Carburant'] }],
+                    corps: { total: 40, connus: 41, etoiles: 1, planetes: 9, posables: 21, terraformables: 1, notables: [{ nom: 'Earth', type: 'Earth-like world', distance_ls: 507 }] },
+                    valeur: { estimation: 1024710, estimation_carto: 3896040, precieux: [] } },
+                route: null, inara: null,
+            };
+            externeDemo = etat.externe;
+            // Matériaux (même forme que Backend/module/jeu/materiaux.py, vue())
+            const LIMITE = { 1: 300, 2: 250, 3: 200, 4: 150, 5: 100 };
+            const mat = (nom, grade, quantite) => { const part = quantite / LIMITE[grade]; return { cle: nom, nom, grade, quantite, limite: LIMITE[grade], part, etat: part >= 1 ? 'plein' : part >= 0.9 ? 'presque' : 'ok' }; };
+            etat.materiaux = { presque_pleins: 3, seuil: 0.9, releve: null, categories: [
+                { cle: 'brut', titre: 'Bruts', materiaux: [mat('Tellure', 4, 51), mat('Germanium', 2, 88), mat('Carbone', 1, 174), mat('Soufre', 1, 111)] },
+                { cle: 'fabrique', titre: 'Fabriqués', materiaux: [mat('Proto-alliages légers', 4, 21), mat('Cristaux de focalisation', 3, 45), mat('Émetteurs de bouclier usés', 1, 63)] },
+                { cle: 'encode', titre: 'Chiffrés', materiaux: [mat('Capture de cryptage évolutif', 5, 100), mat("Données d'émissions décodées", 4, 141), mat('Analyses de bouclier atypiques', 3, 192), mat('Archives cryptées atypiques', 4, 105)] },
+            ] };
+            // Prospecteurs (même forme que Backend/module/jeu/prospection.py, vue())
+            const roche = (contenu, materiaux, extra = {}) => ({ h: new Date().toISOString(), contenu, niveau: null, noyau: null, restant: 100,
+                materiaux: materiaux.map(([nom, pourcentage, interessant = false]) => ({ cle: nom, nom, pourcentage, interessant })), interessant: materiaux.some(x => x[2]), ...extra });
+            etat.minage = { prospectes: 23, interessants: 4, derniers: [
+                roche('Élevé', [['Platine', 31.8, true], ['Bertrandite', 12.2], ['Argent', 6.4]]),
+                roche('Moyen', [['Tritium', 26.2, true], ['Bromellite', 9.1], ['Eau', 7.5]], { noyau: 'Alexandrite', interessant: true }),
+                roche('Faible', [['Hématite', 24.3], ['Indite', 9.9], ['Cobalt', 7.6]]),
+            ] };
+            // Commerce (même forme que Backend/module/jeu/commerce.py, vue())
+            const trajet = (de, vers, marchandises, profit, extra = {}) => ({ debut: null, fin: new Date().toISOString(), issue: 'vente', de, vers, marchandises, cout: 0, recette: profit, frais: 0, pertes: 0, unites_perdues: 0, profit, ...extra });
+            etat.commerce = {
+                soute: { quantite: 14, capacite: 32 }, stock: [{ nom: 'Or', quantite: 8, prix_moyen: 9120 }, { nom: 'Painite', quantite: 4, prix_moyen: 0 }],
+                en_cours: { ...trajet('Mars High', '—', ['Or', 'Painite'], -72960, { fin: null, issue: null, cout: 72960 }) },
+                dernier: trajet('Minage', 'Rushworth Station', ['Cobalt', 'Coltan', 'Gallite'], 952787, { frais: 21715 }),
+                historique: [trajet('Minage', 'Rushworth Station', ['Cobalt', 'Coltan', 'Gallite'], 952787, { frais: 21715 }),
+                    trajet('Abraham Lincoln', 'Hutton Orbital', ['Or'], 184300, { cout: 1240000 }),
+                    trajet('Mars High', '—', ['Méta-alliages'], -246598, { issue: 'mort', pertes: 246598, unites_perdues: 1 })],
+                session: { debut: null, profit: 1137087, trajets: 2, pertes: 0 },
+            };
+            // Données non vendues (même forme que Backend/module/jeu/suivi_exploration.py, vue())
+            etat.donnees_explo = {
+                total: 31840200, cartographie: 22595200, bonus: 23000, bio: 9245000, corps: 87, systemes: 12, especes: 3,
+                top: [
+                    { nom: 'Alpha Centauri A 1', systeme: 'Alpha Centauri', classe: 'Monde terrestre', valeur: 7842100, valeur_carto: 7842100, cartographie: true, premiere_decouverte: true },
+                    { nom: 'Synuefe XT-L b55-1 3', systeme: 'Synuefe XT-L b55-1', classe: "Monde d'eau", valeur: 1210400, valeur_carto: 3254800, cartographie: false, premiere_decouverte: false },
+                    { nom: 'HIP 117776 A 4', systeme: 'HIP 117776', classe: 'Haute teneur en métaux', valeur: 812300, valeur_carto: 812300, cartographie: true, premiere_decouverte: false },
+                ],
+                bio_liste: [{ nom: 'Stratum Tectonicas', systeme: 'Alpha Centauri', valeur: 9245000, bonus: true }],
+                derniere_vente: { h: new Date().toISOString(), systemes: 4, reconnus: 4, estimation: 138191, paye: 210795 },
+                vendu: { cartographie: 210795, bio: 0 }, paliers: [10, 50, 100],
+            };
             etat.chasse = { actif: false, profil: { armes: 6, scanner: true, pret: true }, eliminations: 0, gains: 0, meilleure: 0, a_encaisser: {}, a_encaisser_total: 0 };
             etat.pilotage = { genre: null, modele: null, coque: null };
             if (SCENE === 'chasse' || SCENE === 'chasseur') { scenarioChasse(); return; }
             if (SCENE === 'nomade') { scenarioNomade(); return; }
             if (SCENE === 'explo') { scenarioExplo(); return; }
+            if (SCENE === 'carburant') { scenarioCarburant(); return; }
             if (SCENE) { scenarioSurface(); return; }
             recevoir({ type: 'etat', etat, historique: [] });
             note('LoadGame', 'systeme', 'Session ouverte — CMDR Démo', 'succes');
@@ -286,8 +373,9 @@ window.COVAS_DEMO = (() => {
                 [7, () => majStatus({ flags: D.vaisseau | D.boucliers | D.saut })],
                 [10, () => {
                     maj('position', { systeme: 'Alpha Centauri', corps: 'Alpha Centauri A', allegeance: 'Federation', economie: 'Industrie', gouvernement: 'Corporation', securite: 'Sécurité moyenne', population: 825000, faction: 'Hutton Truckers', corps_total: 17, corps_scannes: 0 });
-                    maj('route', { indice_actuel: 1, prochain: { systeme: 'Wolf 359', classe: 'M', ravitaillable: true, sauts_restants: 6 } });
+                    maj('route', { ...routeDemo(1), prochain: { systeme: 'Wolf 359', classe: 'M', ravitaillable: true, sauts_restants: 5 } });
                     majStatus({ flags: D.vaisseau | D.boucliers | D.supercroisiere | D.fsdRefroid, carburant: 21.9, destination: 'Wolf 359' });
+                    maj('carburant', carburantDemo(21.9, 6));
                     note('FSDJump', 'navigation', 'Arrivée dans Alpha Centauri — 4,4 al', 'succes');
                     note('FSSDiscoveryScan', 'exploration', 'Balayage du système — 17 corps détectés');
                 }],
@@ -342,8 +430,16 @@ window.COVAS_DEMO = (() => {
 
     /** Bouton de l'interface pendant la simulation (aucune touche n'est envoyée). */
     const action = nom => actionCourante?.(nom);
+    /** Demande de données externes pendant la simulation : une route fictive, sans Internet. */
+    const demande = d => {
+        if (d.type !== 'spansh') return;
+        const etapesDemo = [['Sol', 0, 0, false], ["Joseph's Lighthouse", 696.7, 16, true], ['Synuefe XR-H d11-102', 432.1, 1, true], [d.destination || 'Colonia', 512.3, 9, false]]
+            .map(([systeme, distance, sauts, neutron]) => ({ systeme, distance, sauts, neutron, ravitaillable: null, ravitailler: false, carburant: null }));
+        recevoirDemo?.({ type: 'maj', section: 'externe', donnees: { ...(externeDemo || { systeme: { etat: 'attente' }, inara: null }),
+            route: { etat: 'ok', type: d.route || 'neutron', depart: 'Sol', arrivee: d.destination || 'Colonia', etapes: etapesDemo, sauts: 26, distance: 1641, portee: 31.42 } } });
+    };
     /** Phrase écrite au COVAS pendant la simulation. */
     const question = texte => questionCourante?.(texte);
 
-    return { demarrer, action, question };
+    return { demarrer, action, question, demande };
 })();

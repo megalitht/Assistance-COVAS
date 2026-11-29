@@ -269,6 +269,38 @@
             "data/son/Alertes/Carburant1.mp3"
         ]
     },
+    "alerte_carburant_critique": {
+        "mots_cles": [],
+        "reponses": ["data/son/Alertes/CarburantCritique.mp3"]
+    },
+    "alerte_carburant_route": {
+        "mots_cles": [],
+        "reponses": ["data/son/Alertes/CarburantRoute.mp3"]
+    },
+    "alerte_carburant_etoile": {
+        "mots_cles": [],
+        "reponses": ["data/son/Alertes/CarburantEtoile.mp3"]
+    },
+    "route_tracee": {
+        "mots_cles": [],
+        "reponses": ["data/son/Route/RouteTracee.mp3"]
+    },
+    "route_mi_parcours": {
+        "mots_cles": [],
+        "reponses": ["data/son/Route/MiParcours.mp3"]
+    },
+    "route_sauts_restants": {
+        "mots_cles": [],
+        "reponses": ["data/son/Route/PlusQueQuelques.mp3"]
+    },
+    "route_dernier_saut": {
+        "mots_cles": [],
+        "reponses": ["data/son/Route/DernierSaut.mp3"]
+    },
+    "route_arrivee": {
+        "mots_cles": [],
+        "reponses": ["data/son/Route/Arrivee.mp3"]
+    },
     "verriere_brisee": {
         "mots_cles": [],
         "reponses": [
@@ -1200,5 +1232,53 @@
     "exo_distance_ok": {
         "mots_cles": [],
         "reponses": ["data/son/Exploration/ExoDistance.mp3"]
+    },
+    "exploration_palier": {
+        "mots_cles": [],
+        "reponses": ["data/son/Exploration/Palier.mp3"]
+    },
+    "exploration_rappel": {
+        "mots_cles": [],
+        "reponses": ["data/son/Exploration/RappelVente.mp3"]
+    },
+    "exobio_rappel": {
+        "mots_cles": [],
+        "reponses": ["data/son/Exploration/RappelBio.mp3"]
+    },
+    "exploration_perdue": {
+        "mots_cles": [],
+        "reponses": ["data/son/Exploration/DonneesPerdues.mp3"]
+    },
+    "soute_pleine": {
+        "mots_cles": [],
+        "reponses": ["data/son/Commerce/SoutePleine.mp3"]
+    },
+    "commerce_benefice": {
+        "mots_cles": [],
+        "reponses": ["data/son/Commerce/Benefice.mp3"]
+    },
+    "commerce_perte": {
+        "mots_cles": [],
+        "reponses": ["data/son/Commerce/Perte.mp3"]
+    },
+    "minage_riche": {
+        "mots_cles": [],
+        "reponses": ["data/son/Minage/Riche.mp3"]
+    },
+    "minage_noyau": {
+        "mots_cles": [],
+        "reponses": ["data/son/Minage/Noyau.mp3"]
+    },
+    "minage_sans_interet": {
+        "mots_cles": [],
+        "reponses": ["data/son/Minage/SansInteret.mp3"]
+    },
+    "materiau_presque_plein": {
+        "mots_cles": [],
+        "reponses": ["data/son/Materiaux/PresquePlein.mp3"]
+    },
+    "materiau_plein": {
+        "mots_cles": [],
+        "reponses": ["data/son/Materiaux/Plein.mp3"]
     }
 }

@@ -4,6 +4,7 @@ lecteur_logs.py — Lecture des fichiers écrits par Elite Dangerous.
 Trois tâches asynchrones, lancées par main.py :
   - surveiller_logs()                 : Journal.*.log (événements : sauts, dégâts, kills...)
   - surveiller_status_json()          : Status.json   (instantané : pips, carburant, drapeaux)
+                                        + alertes carburant (module/jeu/carburant.py)
   - surveiller_fichiers_auxiliaires() : NavRoute.json, ModulesInfo.json, Cargo.json
 
 Chaque tâche met à jour ETAT (dernier état connu, rangé par sections) et prévient
@@ -18,19 +19,30 @@ import asyncio
 import glob
 import itertools
 import json
-import math
+import logging
 import os
 import time
 from collections import deque
 from datetime import datetime, timezone
 
+from module import config
 from module.jeu import chasse
-from module.jeu import edsm
+from module.externe import edsm
+from module.externe.service import ServiceExterne, etat_vierge as externe_vierge
 from module.jeu import exploration
+from module.jeu import route as navigation
 from module.dialogue import morceaux
 from module.jeu import sol
 from module.jeu.avaries import nommer
-from module.interface.serveur_ws import definir_instantane, envoyer_donnees_web
+from module.jeu.carburant import Reservoir
+from module.jeu import suivi as suivis
+from module.jeu.suivi_exploration import SuiviExploration
+from module.jeu.commerce import SuiviCommerce
+from module.jeu.prospection import Prospection
+from module.jeu.materiaux import SuiviMateriaux
+from module.interface.serveur_ws import definir_demandes, definir_instantane, envoyer_donnees_web, programme_actuel
+
+_log = logging.getLogger(__name__)
 
 # --- CHEMINS D'ACCÈS ---
 # Dossier standard du jeu. S'il a été déplacé, indique le bon chemin dans la
@@ -50,29 +62,20 @@ SYSTEMES_PROCHES_MAX = 120       # nombre de systèmes transmis à l'interface
 DELAI_ENTRE_REPLIQUES = 15       # secondes avant de redire la même alerte
 DELAI_MEME_SON = 8               # secondes avant de rejouer le même fichier audio
 TAILLE_HISTORIQUE = 200          # lignes de journal de bord gardées en mémoire
-SEUIL_VOIX_CORPS = 1_000_000     # cr une fois cartographié : en dessous, le scan reste à l'écran
 FILE_MAX_ANNONCES = 2            # annonces en attente : au-delà, une nouvelle serait déjà périmée
 # Annonces de chasse et de scan : elles s'enchaînent bien plus vite que les alertes
-DELAIS_REPLIQUES = {"chasse_recherchee": 2, "chasse_clean": 2, "chasse_autorite": 2,
+DELAIS_REPLIQUES = {"materiau_plein": 4, "materiau_presque_plein": 4, "minage_riche": 2, "minage_noyau": 2, "minage_sans_interet": 2, "chasse_recherchee": 2, "chasse_clean": 2, "chasse_autorite": 2,
                     "chasse_sans_loi": 2, "chasse_joueur": 4, "chasse_gros_gibier": 4,
                     "chasse_dangereux": 6, "chasse_tir_clean": 8, "scan_valeur": 3, "scan_bio": 3,
                     "scan_premiere": 3, "exo_analyse": 3, "exo_distance_ok": 3}
 
 # Drapeaux de Status.json utilisés ici (la liste complète est décodée par l'interface)
 DRAPEAU_BOUCLIERS = 1 << 3
-DRAPEAU_CARBURANT_BAS = 1 << 19
 DRAPEAU_SURCHAUFFE = 1 << 20
 DRAPEAU_DANS_LE_VAISSEAU = 1 << 24
 
-CLASSES_RAVITAILLABLES = set("KGBFOAM")
 EMPLACEMENTS_COSMETIQUES = ("paintjob", "decal", "shipname", "shipid", "shipkit", "bobble",
                             "weaponcolour", "enginecolour", "vesselvoice", "stringlights")
-
-if not os.path.exists(DOSSIER_ED):
-    print(f"[Erreur Critique] Le dossier Elite n'a pas été trouvé à : {DOSSIER_ED}")
-else:
-    print(f"[Système] Pointage des logs confirmé sur : {DOSSIER_ED}")
-
 
 # =====================================================================
 #  ÉTAT PARTAGÉ
@@ -82,7 +85,29 @@ HISTORIQUE = deque(maxlen=TAILLE_HISTORIQUE)
 _identifiants = itertools.count(1)
 _carnet = exploration.Carnet()   # corps du système et données à vendre
 _veille = chasse.Veille()        # pilotes déjà annoncés
+_reservoir = Reservoir()         # carburant : sauts possibles et alertes (module/jeu/carburant.py)
+_annonceur = navigation.Annonceur()   # annonces du voyage (module/jeu/route.py)
+# Suivis enregistrés dans data/suivi/ (module/jeu/suivi.py) : chaque événement compté une seule fois
+_explo = SuiviExploration(reglages=lambda: config.section("exploration"))
+_commerce = SuiviCommerce()
+_prospection = Prospection()     # 5 derniers astéroïdes prospectés (module/jeu/prospection.py)
+_materiaux = SuiviMateriaux(reglages=lambda: config.section("materiaux"))
+_SUIVIS = [_explo, _commerce, _materiaux]
+_SECTIONS_SUIVIS = {_explo: "donnees_explo", _commerce: "commerce", _materiaux: "materiaux"}
+_saut_en_cours = {"vers": None}  # système visé par le saut hyperespace en cours (StartJump)
+PROGRAMME_VOYAGE = "Voyage automatique"   # actions.py annonce lui-même l'arrivée de ce programme
 _corps_annonces = set()          # (système, corps, "valeur" ou "bio") déjà dits à voix haute
+# en_direct : le journal existant a été relu, ce qui arrive maintenant se passe sous nos yeux.
+# Avant, les modules de suivi mettent leur état à jour sans rien annoncer.
+_suivi = {"en_direct": False}
+
+
+def _route_vierge():
+    """Route tracée : étapes (NavRoute.json), position dans la liste, dernier FSDTarget (prochain)
+    et le résumé de module/jeu/route.py (sauts et distance restants, progression)."""
+    return {"etapes": [], "distance_totale": 0, "indice_actuel": None, "prochain": None,
+            "sauts_restants": None, "nombre_sauts": 0, "distance_restante": None,
+            "distance_parcourue": None, "progression": None, "destination": None, "source": None}
 
 
 def _combat_vierge():
@@ -108,12 +133,12 @@ def _reinitialiser_etat():
                      "boucliers": None, "portee_saut": None, "soute_max": None,
                      "carburant_max": None, "reserve_max": None, "rachat": None, "masse": None,
                      "verriere_brisee": False, "chasseur": None},
-        "position": {"systeme": None, "coordonnees": None, "corps": None, "allegeance": None,
+        "position": {"systeme": None, "adresse": None, "coordonnees": None, "corps": None, "allegeance": None,
                      "economie": None, "gouvernement": None, "securite": None,
                      "population": None, "faction": None, "amarre": False, "station": None,
                      "corps_total": None, "corps_scannes": 0, "dernier_saut": None},
         "status": {},
-        "route": {"etapes": [], "distance_totale": 0, "indice_actuel": None, "prochain": None},
+        "route": _route_vierge(),
         "modules": {"liste": [], "releve": None},
         "soute": {"total": 0, "inventaire": []},
         "cible": {"verrouillee": False},
@@ -124,6 +149,12 @@ def _reinitialiser_etat():
         "chasse": chasse.vierge(),            # mode chasseur de primes : voir module/jeu/chasse.py
         "exploration": _carnet.vue(),         # valeur des corps : voir module/jeu/exploration.py
         "pilotage": _pilotage_vierge(),
+        "carburant": _reservoir.vue([], config.section("carburant")),   # voir module/jeu/carburant.py
+        "donnees_explo": _explo.vue(),        # données non vendues : module/jeu/suivi_exploration.py
+        "commerce": _commerce.vue(),          # trajets et soute : module/jeu/commerce.py
+        "minage": _prospection.vue(),         # prospecteurs : module/jeu/prospection.py
+        "materiaux": _materiaux.vue(),        # matériaux d'ingénieur : module/jeu/materiaux.py
+        "externe": externe_vierge(),          # EDSM, Spansh, Inara : module/externe/
     })
 
 
@@ -152,7 +183,6 @@ async def annoncer(texte, gravite="info", categorie="covas"):
              "nom": "COVAS", "categorie": categorie, "gravite": gravite, "texte": texte,
              "hostile": False, "n": 1}
     HISTORIQUE.append(ligne)
-    print(f"[COVAS] {texte}")
     await envoyer_donnees_web({"type": "evenement", "evenement": ligne})
 
 
@@ -246,11 +276,7 @@ def _loc(e, cle):
 
 
 def _ravitaillable(classe):
-    return (classe or "").split("_")[0] in CLASSES_RAVITAILLABLES
-
-
-def _distance(a, b):
-    return math.dist(a, b) if a and b else 0.0
+    return navigation.ravitaillable(classe)
 
 
 # =====================================================================
@@ -262,27 +288,44 @@ _dernier_son = {}
 _cles_sans_son = set()
 
 
-async def _dire(cle):
+def _devant(file, element):
+    """Met une annonce en tête de la file vocale : elle sera dite juste après la phrase en cours.
+    asyncio.Queue n'a pas d'ajout en tête : on ajoute normalement (compteurs et réveil du lecteur
+    corrects), puis on fait tourner sa liste interne d'un cran."""
+    file.put_nowait(element)
+    attente = getattr(file, "_queue", None)
+    if hasattr(attente, "rotate"):
+        attente.rotate(1)
+
+
+async def _dire(cle, urgent=False, secours=None):
+    """Dit une réplique de barks.json. urgent : passe devant les annonces en attente et n'est
+    jamais écartée quand la file est chargée. secours : clé jouée si `cle` n'a pas encore de son."""
     if not _voix["generer"]:
         return
     maintenant = time.monotonic()
     delai = DELAIS_REPLIQUES.get(cle, DELAI_ENTRE_REPLIQUES)
     if maintenant - _derniere_replique.get(cle, -1e9) < delai:
         return
-    if cle in DELAIS_REPLIQUES and _voix["file"].qsize() >= FILE_MAX_ANNONCES:
+    if not urgent and cle in DELAIS_REPLIQUES and _voix["file"].qsize() >= FILE_MAX_ANNONCES:
         return
     _derniere_replique[cle] = maintenant
 
     chemin_audio = await _voix["generer"](cle)
+    if not chemin_audio and secours:
+        chemin_audio = await _voix["generer"](secours)
     if not chemin_audio:
         if cle not in _cles_sans_son:
             _cles_sans_son.add(cle)
-            print(f'[Voix] Aucune réplique audio pour "{cle}" dans barks.json.')
+            _log.warning(f'Aucune réplique audio pour "{cle}" dans barks.json.')
         return
     if maintenant - _dernier_son.get(chemin_audio, -1e9) < min(delai, DELAI_MEME_SON):
         return
     _dernier_son[chemin_audio] = maintenant
-    await _voix["file"].put(chemin_audio)
+    if urgent:
+        _devant(_voix["file"], chemin_audio)
+    else:
+        await _voix["file"].put(chemin_audio)
 
 
 async def _dire_morceaux(ids, secours):
@@ -410,7 +453,11 @@ def _equipement(e):
             if ingenierie else None,
         })
     ETAT["modules"] = {"liste": liste, "releve": e.get("timestamp")}
+    _dernier_loadout.clear()
+    _dernier_loadout.update(e)           # caractéristiques du FSD pour Spansh
     ETAT["chasse"]["profil"] = chasse.profil(liste)
+    _reservoir.equipement(e)             # capacité, FSD et collecteur pour les alertes carburant
+    _vue_carburant()
     _touche("vaisseau", "modules", "chasse")
 
 
@@ -903,7 +950,7 @@ def _maj_systeme(e):
     faction = e.get("SystemFaction") or {}
     ancien = ETAT["position"]["systeme"]
     ETAT["position"].update(
-        systeme=e.get("StarSystem"), coordonnees=e.get("StarPos"),
+        systeme=e.get("StarSystem"), adresse=e.get("SystemAddress"), coordonnees=e.get("StarPos"),
         allegeance=e.get("SystemAllegiance") or None, economie=_loc(e, "SystemEconomy"),
         gouvernement=_loc(e, "SystemGovernment"), securite=_loc(e, "SystemSecurity"),
         population=e.get("Population"), faction=faction.get("Name"),
@@ -927,10 +974,15 @@ def _fiche_station(e, plateforme=None):
 
 
 def _maj_progression_route():
+    """Position dans la route, sauts et distance restants (module/jeu/route.py)."""
     route = ETAT["route"]
-    noms = [etape["systeme"] for etape in route["etapes"]]
-    systeme = ETAT["position"]["systeme"]
-    route["indice_actuel"] = noms.index(systeme) if systeme in noms else None
+    position = ETAT["position"]
+    route["indice_actuel"] = navigation.indice(route["etapes"], position["systeme"], position["adresse"])
+    resume = navigation.resume(route["etapes"], route["indice_actuel"], route["prochain"])
+    if resume is None:
+        resume = {k: v for k, v in _route_vierge().items()
+                  if k not in ("etapes", "distance_totale", "indice_actuel", "prochain")}
+    route.update(resume)
 
 
 @_sur("Location")
@@ -945,17 +997,67 @@ def _saut(e):
     if e.get("event") == "FSDJump":
         _fin_chasse(e)
         _piloter(None)
+        _reservoir.saut(e)               # carburant consommé : moyenne des derniers sauts
     _maj_systeme(e)
+    _vue_carburant()
     ETAT["position"]["dernier_saut"] = e.get("JumpDist")
     if e.get("Docked"):
         ETAT["position"]["station"] = _fiche_station(e)
     distance = f" — {e['JumpDist']:.1f} al" if e.get("JumpDist") else ""
     _note(e, "navigation", f"Arrivée dans {e.get('StarSystem', '?')}{distance}", "succes")
+    if e.get("event") == "FSDJump":
+        _saut_en_cours["vers"] = None
+        _annoncer_voyage(e)
+
+
+# Annonce du voyage -> (réplique fixe : sans nombre, ou dite s'il manque un morceau ; texte affiché)
+ANNONCES_ROUTE = {
+    "route_tracee": ("route_tracee", "Route tracée vers {destination} — {sauts}, {distance}"),
+    "mi_parcours": ("route_mi_parcours", "Mi-parcours — encore {sauts}, {distance}"),
+    "sauts_restants": ("route_sauts_restants", "Plus que {sauts} avant {destination} ({distance})"),
+    "dernier_saut": ("route_dernier_saut", "Dernier saut avant {destination}"),
+    "arrivee": ("route_arrivee", "Destination atteinte : {destination}"),
+}
+
+
+def _texte_voyage(annonce, sauts, destination, distance):
+    pluriel = "s" if sauts > 1 else ""
+    return ANNONCES_ROUTE[annonce][1].format(
+        destination=destination or "la destination", sauts=f"{sauts} saut{pluriel}",
+        distance=f"{distance:.1f} al" if distance is not None else "distance inconnue")
+
+
+def _voix_voyage(annonce, sauts):
+    """Phrase assemblée (« Il reste » + nombre + « sauts ») ; sans nombre, la réplique fixe."""
+    secours = ANNONCES_ROUTE[annonce][0]
+    ids = morceaux.pour_route(annonce, sauts)
+    return {"morceaux": ids, "secours": secours} if ids else secours
+
+
+def _annoncer_voyage(e):
+    """Après un saut : mi-parcours, N sauts restants, dernier saut, arrivée (une fois chacun)."""
+    route = ETAT["route"]
+    reglages = config.section("route")
+    destination = route["destination"] or _annonceur.arrivee_attendue
+    for annonce, sauts in _annonceur.arrivee(route, reglages, systeme=e.get("StarSystem")):
+        restante = 0.0 if annonce == "arrivee" else route["distance_restante"]
+        _note(e, "navigation", _texte_voyage(annonce, sauts, destination, restante),
+              "succes" if annonce == "arrivee" else "info")
+        if not reglages["annonces"]:
+            continue
+        if annonce == "arrivee" and programme_actuel() == PROGRAMME_VOYAGE:
+            continue                  # le voyage automatique annonce déjà son arrivée
+        voix = _voix_voyage(annonce, sauts)
+        if isinstance(voix, dict):
+            _parle_morceaux(voix["morceaux"], voix["secours"])
+        else:
+            _parle(voix)
 
 
 @_sur("StartJump")
 def _depart_saut(e):
     if e.get("JumpType") == "Hyperspace":
+        _saut_en_cours["vers"] = e.get("StarSystem")
         classe = f" (classe {e['StarClass']})" if e.get("StarClass") else ""
         _note(e, "navigation", f"Saut hyperespace vers {e.get('StarSystem', '?')}{classe}")
     else:
@@ -968,12 +1070,16 @@ def _cible_fsd(e):
         "systeme": e.get("Name"), "classe": e.get("StarClass"),
         "ravitaillable": _ravitaillable(e.get("StarClass")),
         "sauts_restants": e.get("RemainingJumpsInRoute")}
+    _maj_progression_route()          # le décompte du jeu recoupe celui de la route
     _touche("route")
 
 
 @_sur("NavRouteClear")
 def _route_effacee(e):
-    ETAT["route"] = {"etapes": [], "distance_totale": 0, "indice_actuel": None, "prochain": None}
+    # Le jeu efface la route au départ du dernier saut : l'arrivée sera annoncée au FSDJump
+    _annonceur.route_effacee(_saut_en_cours["vers"])
+    ETAT["route"] = _route_vierge()
+    _vue_carburant()
     _touche("route")
     _note(e, "navigation", "Route effacée")
 
@@ -1032,8 +1138,65 @@ def _surcharge_fsd(e):
 
 @_sur("FuelScoop")
 def _collecte_carburant(e):
+    _reservoir.mesurer(e.get("Total"))
+    _vue_carburant()
     _note(e, "navigation", f"Carburant collecté — réservoir à {e.get('Total', 0):.1f} t",
           fusion=True)
+
+
+# ---------- Carburant (module/jeu/carburant.py) ----------
+# Annonce -> (réplique, gravité dans le journal de bord). « route » et « etoile » sont urgentes.
+ALERTES_CARBURANT = {
+    "route": ("alerte_carburant_route", "alerte"),
+    "etoile": ("alerte_carburant_etoile", "alerte"),
+    "critique": ("alerte_carburant_critique", "alerte"),
+    "bas": ("alerte_carburant", "attention"),
+}
+_ALERTES_URGENTES = {"route", "etoile"}
+
+
+def _etapes_a_venir():
+    """Étapes de la route encore à atteindre (la première est le prochain saut)."""
+    route = ETAT["route"]
+    sauts = route.get("sauts_restants")
+    if not route["etapes"] or not sauts:
+        return []
+    return route["etapes"][-sauts:]
+
+
+def _vue_carburant(signaler=True):
+    """Recalcule ce que l'interface affiche ; True si quelque chose a changé.
+    signaler : la section part avec l'événement du journal en cours (gestionnaires @_sur)."""
+    vue = _reservoir.vue(_etapes_a_venir(), config.section("carburant"))
+    if vue == ETAT["carburant"]:
+        return False
+    ETAT["carburant"] = vue
+    if signaler:
+        _touche("carburant")
+    return True
+
+
+def _texte_alerte_carburant(nom, vue):
+    niveau, route = vue["niveau"] or 0, vue["route"] or {}
+    if nom in ("route", "etoile"):
+        but = "finir la route" if nom == "route" else "atteindre la prochaine étoile récupérable"
+        return (f"Carburant insuffisant pour {but} : ≈ {route.get('besoin', 0):.1f} t pour "
+                f"{route.get('sauts', '?')} saut(s), {niveau:.1f} t à bord")
+    sauts = f" (≈ {vue['sauts']} saut(s))" if vue["sauts"] is not None else ""
+    return f"Carburant {'critique' if nom == 'critique' else 'bas'} — {_pourcent(vue['part'])}{sauts}"
+
+
+async def _controler_carburant():
+    """Après chaque relevé du réservoir ou changement de route : interface, puis alertes."""
+    reglages = config.section("carburant")
+    _reservoir.nombre_sauts = reglages["sauts_moyenne"]
+    annonces = _reservoir.controler(_etapes_a_venir(), reglages, parler=_suivi["en_direct"])
+    if _vue_carburant(signaler=False):
+        await _publier("carburant")
+    for nom in annonces:
+        cle, gravite = ALERTES_CARBURANT[nom]
+        await annoncer(_texte_alerte_carburant(nom, ETAT["carburant"]), gravite, categorie="navigation")
+        await _dire(cle, urgent=nom in _ALERTES_URGENTES, secours="alerte_carburant")
 
 
 # ---------- Stations ----------
@@ -1131,7 +1294,7 @@ def _annoncer_valeur(fiche):
     """Un corps qui vaut le détour : le COVAS dit combien, une seule fois par corps."""
     cle = (_carnet.adresse, fiche["id"], "valeur")
     if cle in _corps_annonces or fiche["etoile"] or fiche["balise"] \
-            or (fiche["valeur_carto"] or 0) < SEUIL_VOIX_CORPS:
+            or (fiche["valeur_carto"] or 0) < config.valeur("exploration", "annonce_corps_millions") * 1e6:
         return
     _corps_annonces.add(cle)
     _parle_morceaux(morceaux.pour_corps(fiche),
@@ -1224,7 +1387,13 @@ def _cartographie(e):
 def _vente_exploration(e):
     _carnet.vente_exploration(e)
     _publier_exploration()
-    _note(e, "station", f"Données d'exploration vendues — {_credits(e.get('TotalEarnings'))}", "succes")
+    # Le suivi (déjà passé) a comparé son estimation au montant payé
+    vente = _explo.donnees["derniere_vente"] or {}
+    estimation = ""
+    if vente.get("h") == e.get("timestamp") and vente.get("estimation"):
+        ecart = (vente["estimation"] - vente["paye"]) / vente["paye"] * 100 if vente.get("paye") else 0
+        estimation = f" (estimation ≈ {_credits_courts(vente['estimation'])}, écart {ecart:+.0f} %)"
+    _note(e, "station", f"Données d'exploration vendues — {_credits(e.get('TotalEarnings'))}{estimation}", "succes")
 
 
 @_sur("SellOrganicData")
@@ -1280,6 +1449,28 @@ def _largage(e):
 @_sur("MiningRefined")
 def _raffinage(e):
     _note(e, "soute", f"Raffiné : {_loc(e, 'Type')}", fusion=True)
+
+
+@_sur("ProspectedAsteroid")
+def _prospecte(e):
+    fiche, annonce = _prospection.analyser(e, config.section("minage"))
+    ETAT["minage"] = _prospection.vue()
+    _touche("minage")
+    principaux = ", ".join(f"{m['nom']} {m['pourcentage']:.0f} %" for m in fiche["materiaux"][:3])
+    noyau = f" — noyau : {fiche['noyau']}" if fiche["noyau"] else ""
+    _note(e, "soute", f"Astéroïde ({fiche['contenu'].lower()}) : {principaux}{noyau}",
+          "succes" if fiche["interessant"] else "info")
+    if annonce is None:
+        return
+    if annonce["sans_interet"]:
+        _parle("minage_sans_interet")
+        return
+    secours = "minage_noyau" if annonce["noyau"] else "minage_riche"
+    ids = morceaux.pour_prospection(annonce)
+    if ids:
+        _parle_morceaux(ids, secours)
+    else:
+        _parle(secours)
 
 
 @_sur("MaterialCollected")
@@ -1351,6 +1542,50 @@ def _message_envoye(e):
 
 
 # =====================================================================
+#  DONNÉES EXTERNES (module/externe/) : EDSM, Spansh, Inara
+# =====================================================================
+_dernier_loadout = {}
+
+
+async def _publier_externe(etat):
+    ETAT["externe"] = etat
+    await _publier("externe")
+
+
+_externe = ServiceExterne(reglages=lambda: config.section("externe"), publier=_publier_externe)
+_derniere_fiche = {"systeme": None}
+
+
+def _edsm_actif():
+    reglages = config.section("externe")
+    return SYSTEMES_PROCHES_ACTIF and reglages["actif"] and reglages["edsm"]
+
+
+def _demander_fiche_systeme():
+    """Arrivée dans un système : sa fiche EDSM, en tâche de fond (une fois par système)."""
+    systeme = ETAT["position"]["systeme"]
+    if not systeme or systeme == _derniere_fiche["systeme"] or not SYSTEMES_PROCHES_ACTIF:
+        return
+    _derniere_fiche["systeme"] = systeme
+    _externe.lancer(_externe.systeme(systeme))
+
+
+async def demande_interface(demande):
+    """Demande venue de l'interface ({"demande": {...}}, voir serveur_ws.py)."""
+    genre = demande.get("type")
+    if genre == "spansh":
+        await _externe.tracer(demande, ETAT["position"]["systeme"], dict(_dernier_loadout))
+    elif genre == "spansh_effacer":
+        _externe.oublier_route()
+        await _publier_externe(_externe.etat)
+    elif genre == "inara":
+        await _externe.inara(ETAT["commandant"]["nom"], forcer=True)
+    elif genre == "edsm":
+        _derniere_fiche["systeme"] = None
+        _demander_fiche_systeme()
+
+
+# =====================================================================
 #  SYSTÈMES À PORTÉE DE SAUT (EDSM)
 # =====================================================================
 _taches = set()
@@ -1360,7 +1595,7 @@ _derniere_recherche_proches = None
 def _demander_systemes_proches():
     global _derniere_recherche_proches
     systeme, portee = ETAT["position"]["systeme"], ETAT["vaisseau"]["portee_saut"]
-    if not SYSTEMES_PROCHES_ACTIF:
+    if not _edsm_actif():
         ETAT["proches"]["etat"] = "desactive"
         return
     if not systeme or not portee or (systeme, round(portee)) == _derniere_recherche_proches:
@@ -1376,10 +1611,12 @@ async def _chercher_systemes_proches(systeme, portee):
                        "total": 0, "liste": []}
     await _publier("proches")
     try:
-        trouves = await asyncio.to_thread(edsm.systemes_dans_un_rayon, systeme, portee)
+        delai = config.valeur("externe", "delai_secondes")
+        trouves = await asyncio.wait_for(asyncio.to_thread(edsm.systemes_dans_un_rayon, systeme, portee, delai),
+                                         delai * 2 + 2)
         resultat = {"etat": "ok", "total": len(trouves), "liste": trouves[:SYSTEMES_PROCHES_MAX]}
     except Exception as erreur:
-        print(f"[EDSM] Systèmes proches indisponibles : {erreur!r}")
+        _log.warning(f"Systèmes proches indisponibles : {erreur!r}")
         resultat = {"etat": "erreur", "total": 0, "liste": []}
     if ETAT["position"]["systeme"] == systeme:      # on n'a pas ressauté entre-temps
         ETAT["proches"] = {"systeme": systeme, "rayon": portee, **resultat}
@@ -1423,16 +1660,20 @@ async def _traiter_ligne(ligne, en_direct):
             try:
                 fonction(evenement)
             except Exception as erreur:
-                print(f"[Logs] Écouteur en erreur : {erreur!r}")
+                _log.warning(f"Écouteur en erreur : {erreur!r}")
     gestionnaire = _GESTIONNAIRES.get(evenement.get("event"))
-    if not gestionnaire:
+    suivi = any(evenement.get("event") in s.EVENEMENTS for s in _SUIVIS)
+    if not gestionnaire and not suivi:
         return
 
     _lot["sections"], _lot["lignes"], _lot["repliques"] = set(), [], []
     try:
-        gestionnaire(evenement)
+        if suivi:
+            _suivre(evenement)
+        if gestionnaire:
+            gestionnaire(evenement)
     except Exception as erreur:
-        print(f"[Logs] Événement {evenement.get('event')} ignoré : {erreur!r}")
+        _log.warning(f"Événement {evenement.get('event')} ignoré : {erreur!r}")
         return
     if not en_direct:
         return        # rattrapage : on reconstruit l'état en silence
@@ -1445,10 +1686,90 @@ async def _traiter_ligne(ligne, en_direct):
         if isinstance(cle, dict):           # phrase chiffrée, en morceaux
             await _dire_morceaux(cle["morceaux"], cle["secours"])
             continue
-        print(f"[Logs] {evenement.get('event')} -> réplique \"{cle}\"")
         await _dire(cle)
     if sections & {"position", "vaisseau"}:
         _demander_systemes_proches()
+        _demander_fiche_systeme()
+    if evenement.get("event") == "LoadGame":
+        _externe.lancer(_externe.inara(ETAT["commandant"]["nom"]))
+
+
+# =====================================================================
+#  SUIVIS ENREGISTRÉS (exploration, commerce, matériaux) : data/suivi/
+# =====================================================================
+def _suivre(e):
+    """Passe l'événement aux suivis (chacun ne le compte qu'une fois) ; leurs annonces partent avec
+    l'événement (voix et journal de bord)."""
+    for suivi in _SUIVIS:
+        if e.get("event") not in suivi.EVENEMENTS:
+            continue
+        annonces = suivi.traiter(e)
+        if suivi.modifie:
+            section = _SECTIONS_SUIVIS[suivi]
+            ETAT[section] = suivi.vue()
+            _touche(section)
+        for annonce in annonces:
+            _annonce_suivi(annonce, e)
+        suivi.enregistrer()
+
+
+def _annonce_suivi(annonce, e):
+    """Une annonce d'un suivi -> ligne du journal de bord et réplique (assemblée si possible)."""
+    genre, montant = annonce.get("type"), annonce.get("montant") or 0
+    if genre == "palier":
+        _note(e, "exploration", f"Données non vendues : ≈ {_credits_courts(montant)}", "succes")
+        _parle_morceaux(morceaux.pour_donnees("palier", montant), "exploration_palier")
+    elif genre == "rappel" and annonce.get("service") == "cartographie":
+        _note(e, "station", f"Cette station rachète les données d'exploration : ≈ {_credits_courts(montant)} à vendre", "attention")
+        _parle_morceaux(morceaux.pour_donnees("rappel_cartographie", montant), "exploration_rappel")
+    elif genre == "rappel" and annonce.get("service") == "bio":
+        _note(e, "station", f"Vista Genomics : analyses biologiques à vendre ≈ {_credits_courts(montant)}", "attention")
+        _parle_morceaux(morceaux.pour_donnees("rappel_bio", montant), "exobio_rappel")
+    elif genre == "perdu":
+        _note(e, "exploration", f"Données d'exploration perdues : ≈ {_credits_courts(montant)}", "alerte")
+        _parle_morceaux(morceaux.pour_donnees("perdu", montant), "exploration_perdue")
+    elif genre == "soute_pleine":
+        _note(e, "soute", f"Soute pleine — {annonce.get('capacite')} t", "attention")
+        _parle("soute_pleine")
+    elif genre == "bilan":
+        profit = annonce.get("profit") or 0
+        texte = "Bénéfice du trajet" if profit >= 0 else "Perte sur ce trajet"
+        _note(e, "soute", f"{texte} : {_credits(abs(profit))} (recette {_credits(annonce.get('recette'))})",
+              "succes" if profit >= 0 else "attention")
+        _parle_morceaux(morceaux.pour_bilan(profit), "commerce_benefice" if profit >= 0 else "commerce_perte")
+    elif genre in ("presque", "plein"):
+        texte = "Stock plein" if genre == "plein" else "Stock presque plein"
+        _note(e, "vaisseau", f"{texte} : {annonce['nom']} ({annonce['quantite']}/{annonce['limite']})",
+              "attention")
+        ids = morceaux.pour_materiau(genre, annonce["materiau"])
+        secours = "materiau_plein" if genre == "plein" else "materiau_presque_plein"
+        if ids:
+            _parle_morceaux(ids, secours)
+        else:
+            _parle(secours)
+    elif genre == "cargaison_perdue":
+        perte = f", {_credits(annonce['pertes'])} d'achats" if annonce.get("pertes") else ""
+        _note(e, "soute", f"Cargaison perdue : {annonce.get('unites')} t{perte}", "alerte")
+
+
+def _enregistrer_suivis(forcer=False):
+    for suivi in _SUIVIS:
+        suivi.enregistrer(forcer)
+
+
+async def _ouvrir_suivis():
+    """Au démarrage : lit data/suivi/. Un suivi sans fichier (premier lancement) relit TOUS les
+    journaux du jeu, du plus ancien au plus récent : il retrouve ce qui n'a pas encore été vendu."""
+    neufs = [s for s in _SUIVIS if not s.ouvrir()]
+    if neufs:
+        try:
+            journaux = sorted(glob.glob(CHEMIN_LOGS), key=os.path.getctime)
+        except OSError:
+            journaux = []
+        await asyncio.to_thread(suivis.reconstruire, neufs, journaux)
+    for suivi in _SUIVIS:
+        ETAT[_SECTIONS_SUIVIS[suivi]] = suivi.vue()
+    await _publier(*_SECTIONS_SUIVIS.values())
 
 
 async def _relire_journaux_precedents(dernier, combien=2):
@@ -1459,6 +1780,8 @@ async def _relire_journaux_precedents(dernier, combien=2):
     except OSError:
         return
     for chemin in [j for j in journaux if j != dernier][-combien:]:
+        for suivi in _SUIVIS:
+            suivi.nouvelle_lecture()
         try:
             with open(chemin, "r", encoding="utf-8", errors="replace") as f:
                 for numero, ligne in enumerate(f, 1):
@@ -1472,6 +1795,11 @@ async def _relire_journaux_precedents(dernier, combien=2):
 async def surveiller_logs(tts_queue, generer_replique_func):
     _voix["file"], _voix["generer"] = tts_queue, generer_replique_func
     definir_instantane(_instantane)
+    definir_demandes(demande_interface)
+    try:
+        await _ouvrir_suivis()
+    except Exception as erreur:
+        _log.warning(f"Ouverture impossible : {erreur!r}")
 
     journal = None            # fichier actuellement suivi
     chemin_actuel = None
@@ -1493,10 +1821,12 @@ async def surveiller_logs(tts_queue, generer_replique_func):
                     continue
                 if rattrapage:
                     rattrapage = False
-                    print(f"[Logs] État du vaisseau reconstruit, suivi en direct "
-                          f"({len(HISTORIQUE)} événements en mémoire).")
+                    _suivi["en_direct"] = True
+                    _enregistrer_suivis(forcer=True)
                     await envoyer_donnees_web(_instantane())
                     _demander_systemes_proches()
+                    _demander_fiche_systeme()
+                    _externe.lancer(_externe.inara(ETAT["commandant"]["nom"]))
 
             # Rien de neuf : le jeu a-t-il ouvert un journal plus récent ?
             # (jeu lancé après le COVAS, nouvelle session, ou journal scindé en plusieurs parties)
@@ -1509,19 +1839,20 @@ async def surveiller_logs(tts_queue, generer_replique_func):
                     if premiere_ouverture:
                         await _relire_journaux_precedents(plus_recent)
                     journal = open(plus_recent, "r", encoding="utf-8", errors="replace")
+                    for suivi in _SUIVIS:
+                        suivi.nouvelle_lecture()
                     chemin_actuel, reste = plus_recent, ""
                     rattrapage, premiere_ouverture = premiere_ouverture, False
                     ETAT["session"]["journal"] = os.path.basename(plus_recent)
-                    print(f"[Logs] Surveillance activée sur : {os.path.basename(plus_recent)}")
                     continue
                 if not plus_recent and not attente_signalee:
                     attente_signalee = True
                     premiere_ouverture = False     # le prochain journal sera lu en direct
-                    print("[Logs] Aucun journal Elite Dangerous trouvé : en attente du jeu...")
+                    _suivi["en_direct"] = True
 
             await asyncio.sleep(0.5)   # Polling léger, zéro impact CPU
         except Exception as erreur:
-            print(f"[Logs] Erreur de lecture du journal : {erreur!r}")
+            _log.warning(f"Erreur de lecture du journal : {erreur!r}")
             await asyncio.sleep(2)
 
 
@@ -1555,19 +1886,29 @@ class _FichierSurveille:
 #  TÂCHE 2 — FICHIERS AUXILIAIRES
 # =====================================================================
 def _maj_route(donnees):
-    etapes, precedent, total = [], None, 0.0
-    for saut in donnees.get("Route") or []:
-        position = saut.get("StarPos")
-        distance = _distance(precedent, position)
-        total += distance
-        etapes.append({"systeme": saut.get("StarSystem"), "classe": saut.get("StarClass"),
-                       "distance": round(distance, 2),
-                       "ravitaillable": _ravitaillable(saut.get("StarClass"))})
-        precedent = position
-    ETAT["route"].update(etapes=etapes, distance_totale=round(total, 2))
+    """NavRoute.json réécrit par le jeu (route tracée, recalculée ou effacée)."""
+    etapes = navigation.lire_navroute(donnees)
+    ETAT["route"].update(etapes=etapes, distance_totale=round(sum(e["distance"] for e in etapes), 2))
     if not etapes:
         ETAT["route"]["prochain"] = None
     _maj_progression_route()
+
+
+async def _annoncer_route_tracee():
+    """Après une lecture de NavRoute.json : une nouvelle destination est annoncée (une fois)."""
+    route = ETAT["route"]
+    if _annonceur.nouvelle_route(route["etapes"], parler=_suivi["en_direct"]) != "route_tracee":
+        return
+    sauts = route["sauts_restants"] or route["nombre_sauts"]
+    await annoncer(_texte_voyage("route_tracee", sauts, route["destination"], route["distance_restante"]),
+                   categorie="navigation")
+    if not config.valeur("route", "annonces"):
+        return
+    voix = _voix_voyage("route_tracee", sauts)
+    if isinstance(voix, dict):
+        await _dire_morceaux(voix["morceaux"], voix["secours"])
+    else:
+        await _dire(voix)
 
 
 def _maj_puissances(donnees):
@@ -1585,7 +1926,6 @@ async def surveiller_fichiers_auxiliaires():
         (_FichierSurveille(CHEMIN_MODULES), _maj_puissances, "modules"),
         (_FichierSurveille(CHEMIN_SOUTE), _maj_soute, "soute"),
     ]
-    print("[Logs] Surveillance de NavRoute, ModulesInfo et Cargo activée.")
 
     while True:
         for fichier, mettre_a_jour, section in fichiers:
@@ -1597,8 +1937,12 @@ async def surveiller_fichiers_auxiliaires():
                     continue
                 mettre_a_jour(donnees)
                 await _publier(section)
+                if section == "route":          # nouvelle route : annonce, et le carburant suffit-il ?
+                    await _annoncer_route_tracee()
+                    await _controler_carburant()
             except Exception as erreur:
-                print(f"[Logs] Erreur sur {os.path.basename(fichier.chemin)} : {erreur!r}")
+                _log.warning(f"Erreur sur {os.path.basename(fichier.chemin)} : {erreur!r}")
+        _enregistrer_suivis()      # les suivis modifiés sont écrits (au plus toutes les 2 s)
         await asyncio.sleep(1.0)   # Check toutes les secondes, très léger
 
 
@@ -1608,7 +1952,6 @@ async def surveiller_fichiers_auxiliaires():
 async def surveiller_status_json():
     fichier = _FichierSurveille(CHEMIN_STATUS)
     drapeaux_precedents = None
-    print("[Logs] Surveillance de Status.json activée (avec WebSockets).")
 
     while True:
         try:
@@ -1652,14 +1995,19 @@ async def surveiller_status_json():
                     if exo and etait_libre is False and exo["libre"]:   # assez loin : prélèvement possible
                         await _dire("exo_distance_ok")
 
+                # Carburant : relevé seulement à bord du vaisseau (en VRS, Status.json donne
+                # le réservoir du VRS). Les seuils de config.toml remplacent le voyant
+                # « carburant bas » du jeu, qui ferait une seconde annonce.
+                if drapeaux & DRAPEAU_DANS_LE_VAISSEAU:
+                    _reservoir.mesurer(carburant.get("FuelMain"))
+                await _controler_carburant()
+
                 # Alertes vocales : seulement quand le drapeau vient de s'allumer sous nos yeux
                 if drapeaux_precedents is not None:
                     apparus = drapeaux & ~drapeaux_precedents
-                    if apparus & DRAPEAU_CARBURANT_BAS:
-                        await _dire("alerte_carburant")
                     if apparus & DRAPEAU_SURCHAUFFE:
                         await _dire("alerte_surchauffe")
                 drapeaux_precedents = drapeaux
         except Exception as erreur:
-            print(f"[Logs] Erreur sur Status.json : {erreur!r}")
+            _log.warning(f"Erreur sur Status.json : {erreur!r}")
         await asyncio.sleep(0.5)
