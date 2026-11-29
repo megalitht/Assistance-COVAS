@@ -14,11 +14,11 @@ Il existe trois installateurs. Prends celui qui correspond à ta carte graphique
                                    Le modèle vocal le plus juste. Environ 3 Go.
   « Installer COVAS GTX.exe »      carte plus ancienne (GTX 970, 1060, 1660...),
                                    carte AMD ou Intel. Modèle vocal plus léger,
-                                   rapide même sans grosse carte. Environ 1,2 Go.
+                                   rapide même sans grosse carte. Environ 1,6 Go.
   « Installer COVAS Alertes.exe »  sans reconnaissance vocale : le COVAS ne t'écoute
                                    pas, mais annonce les alertes, affiche l'interface,
                                    et ses boutons marchent. Tu peux aussi lui écrire.
-                                   Environ 120 Mo.
+                                   Environ 100 Mo.
 
 Tu peux changer d'avis : lance simplement un autre installateur, il remplace le
 précédent (tes réglages restent).
