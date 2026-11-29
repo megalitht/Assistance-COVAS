@@ -50,6 +50,12 @@ def _sous_programme(arguments):
         print(f"Modèle vocal prêt : {modele.choix.resume()} (essai {modele.essai:.2f} s)")
         for essai in modele.choix.secours:
             print(f"  écarté : {essai}")
+        # Détecteur de voix de l'écoute (Silero, onnxruntime) : sans lui, le COVAS ne s'active pas
+        import numpy as np
+        from module.son import capture
+        detecteur = capture.Detecteur()
+        silence = detecteur(np.zeros(capture.TRAME, np.float32))
+        print(f"Détecteur de voix prêt (silence : {silence:.2f})")
         sys.exit()
 
 
