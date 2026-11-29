@@ -45,6 +45,9 @@ class Suivi:
         self._lecture = ("", {})  # (seconde, {empreinte: occurrences}) de la lecture en cours
         self.modifie = False
         self.ecrit = 0.0
+        # Relecture de tous les journaux en cours (reconstruire, dans un autre fil) : on n'écrit pas
+        # le fichier pendant ce temps, les données changent sous nos yeux.
+        self.en_relecture = False
 
     # ---------- À définir par chaque suivi ----------
     def vierge(self):
@@ -81,17 +84,23 @@ class Suivi:
 
     def enregistrer(self, forcer=False):
         """Écrit le fichier s'il a changé (au plus toutes les DELAI_ECRITURE s, sauf forcer)."""
-        if not self.chemin or not self.modifie:
+        if not self.chemin or not self.modifie or self.en_relecture:
             return
         if not forcer and time.monotonic() - self.ecrit < DELAI_ECRITURE:
+            return
+        try:
+            # Texte préparé avant d'ouvrir le fichier : une donnée modifiée pendant ce temps (autre
+            # fil) lève RuntimeError, et on réessaie au prochain passage au lieu d'arrêter la tâche
+            texte = json.dumps({"version": self.VERSION, "dernier": self.dernier,
+                                "empreintes": self.empreintes, "donnees": self.donnees},
+                               ensure_ascii=False, separators=(",", ":"))
+        except RuntimeError:
             return
         try:
             os.makedirs(os.path.dirname(self.chemin), exist_ok=True)
             provisoire = self.chemin + ".tmp"
             with open(provisoire, "w", encoding="utf-8") as f:
-                json.dump({"version": self.VERSION, "dernier": self.dernier,
-                           "empreintes": self.empreintes, "donnees": self.donnees},
-                          f, ensure_ascii=False, separators=(",", ":"))
+                f.write(texte)
             os.replace(provisoire, self.chemin)
             self.modifie, self.ecrit = False, time.monotonic()
         except OSError as erreur:
@@ -149,23 +158,29 @@ def reconstruire(suivis, journaux):
     noms = set().union(*(s.EVENEMENTS for s in suivis))
     marques = tuple(f'"event":"{nom}"' for nom in noms)
     compte = 0
-    for chemin in journaux:
+    for suivi in suivis:
+        suivi.en_relecture = True
+    try:
+        for chemin in journaux:
+            for suivi in suivis:
+                suivi.nouvelle_lecture()
+            try:
+                with open(chemin, encoding="utf-8", errors="replace") as f:
+                    for ligne in f:
+                        if not any(m in ligne for m in marques):
+                            continue
+                        try:
+                            evenement = json.loads(ligne)
+                        except ValueError:
+                            continue
+                        for suivi in suivis:
+                            suivi.traiter(evenement)
+                        compte += 1
+            except OSError:
+                continue
+    finally:
         for suivi in suivis:
-            suivi.nouvelle_lecture()
-        try:
-            with open(chemin, encoding="utf-8", errors="replace") as f:
-                for ligne in f:
-                    if not any(m in ligne for m in marques):
-                        continue
-                    try:
-                        evenement = json.loads(ligne)
-                    except ValueError:
-                        continue
-                    for suivi in suivis:
-                        suivi.traiter(evenement)
-                    compte += 1
-        except OSError:
-            continue
+            suivi.en_relecture = False
     for suivi in suivis:
         suivi.nouvelle_lecture()
         suivi.modifie = True
