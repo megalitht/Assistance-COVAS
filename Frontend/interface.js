@@ -10,7 +10,10 @@
     // ----------------------------------------------------------------
     //  RÉGLAGES
     // ----------------------------------------------------------------
-    const PORT_WS = 8765;
+    // Port de la liaison : ?ws= (fenêtre de l'application, voir app.py), sinon celui de la page quand
+    // le COVAS la sert lui-même (second écran : http://<PC>:<port>/), sinon 8765.
+    const PORT_WS = Number(new URLSearchParams(location.search).get('ws'))
+        || (location.protocol === 'http:' && Number(location.port)) || 8765;
     const DELAI_RETOUR_NAV = 25;      // secondes sans menace avant de quitter la vue combat
     const DELAI_ENGAGEMENT = 75;      // le drapeau « danger » ne prolonge le combat que si on a essuyé un tir depuis ce délai
     const LIGNES_JOURNAL_MAX = 150;
@@ -158,6 +161,14 @@
     const DOMAINES = { Combat: 'Combat', Trade: 'Commerce', Explore: 'Exploration', Exobiologist: 'Exobiologie', Soldier: 'Mercenaire', Federation: 'Fédération', Empire: 'Empire' };
     const CATEGORIES = { tous: 'Tout', covas: 'COVAS', navigation: 'Navigation', combat: 'Combat', station: 'Station', exploration: 'Exploration', soute: 'Soute', vaisseau: 'Vaisseau', systeme: 'Système' };
     const CHASSEUR = { deploye: 'Déployé', a_bord: 'À bord', detruit: 'Détruit' };
+    const TYPES_ETOILES = {
+        O: 'Étoile bleue (O)', B: 'Étoile bleu-blanc (B)', A: 'Étoile blanche (A)', F: 'Étoile jaune-blanc (F)',
+        G: 'Étoile jaune (G)', K: 'Étoile orange (K)', M: 'Naine rouge (M)', L: 'Naine brune (L)', T: 'Naine brune (T)',
+        Y: 'Naine brune (Y)', TTS: 'Étoile T Tauri', AeBe: 'Étoile de Herbig Ae/Be', N: 'Étoile à neutrons',
+        H: 'Trou noir', SupermassiveBlackHole: 'Trou noir supermassif', X: 'Exotique',
+        A_BlueWhiteSuperGiant: 'Supergéante blanche (A)', F_WhiteSuperGiant: 'Supergéante blanche (F)',
+        M_RedSuperGiant: 'Supergéante rouge (M)', M_RedGiant: 'Géante rouge (M)', K_OrangeGiant: 'Géante orange (K)',
+    };
 
     // ----------------------------------------------------------------
     //  ÉTAT
@@ -168,6 +179,7 @@
         cible: {}, combat: {}, missions: { liste: [] }, proches: { liste: [] },
         sol: { vaisseau: {} }, pilotage: {},
         chasse: { profil: {}, a_encaisser: {} }, exploration: { corps: [], session: {} },
+        carburant: {}, donnees_explo: {}, commerce: {}, minage: {}, materiaux: {}, externe: {},
     };
     let journal = [];                 // lignes du journal de bord, la plus récente en premier
     let filtreJournal = 'tous';
@@ -203,6 +215,7 @@
         }
         return credits(n);
     };
+    const decimales = (x, n) => x.toLocaleString('fr-FR', { minimumFractionDigits: n, maximumFractionDigits: n });
     const fourchette = (a, b) => (a === b ? creditsCourts(b) : `${creditsCourts(a).replace(/ cr$/, '')} à ${creditsCourts(b)}`);
 
     function ecrire(cle, texte) {
@@ -321,24 +334,67 @@
         }
     }
 
+    /** Type d'étoile en clair (classe de NavRoute.json, FSDTarget ou EDSM). */
+    function typeEtoile(classe) {
+        const c = (classe || '').split('_')[0];
+        if (!c || c === '?') return 'Étoile inconnue';
+        const nom = TYPES_ETOILES[classe] || TYPES_ETOILES[c];
+        if (nom) return nom;
+        if (c.startsWith('D')) return `Naine blanche (${c})`;
+        if (c.startsWith('W')) return `Wolf-Rayet (${c})`;
+        if (c.startsWith('C') || c === 'MS' || c === 'S') return `Étoile carbonée (${c})`;
+        return `Étoile de classe ${c}`;
+    }
+
+    function iconePlein() {
+        const ns = 'http://www.w3.org/2000/svg', texte = 'Étoile récupérable : on peut y écoper du carburant';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'icone-plein');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', texte);
+        const titre = document.createElementNS(ns, 'title');
+        titre.textContent = texte;
+        const usage = document.createElementNS(ns, 'use');
+        usage.setAttribute('href', '#icone-carburant');
+        svg.append(titre, usage);
+        return svg;
+    }
+
     function ligneEtoile(nom, classe, distance, ravitaillable) {
         const li = creer('li');
         const pastille = creer('span', 'etoile', (classe || '?').split('_')[0].slice(0, 3));
         pastille.dataset.classe = (classe || '?')[0];
+        pastille.title = typeEtoile(classe);
         li.append(pastille, creer('span', 'nom', nom));
-        if (ravitaillable) li.append(creer('span', 'plein', 'carburant'));
+        if (ravitaillable) li.append(iconePlein());
         li.append(creer('span', 'valeur', distance != null ? distance.toFixed(1) + ' al' : ''));
         return li;
     }
 
     function rendreRoute() {
-        const { etapes = [], indice_actuel: indice, prochain } = etat.route;
-        const depuis = indice ?? 0;
-        const restantes = etapes.slice(depuis + 1);
+        const r = etat.route, { etapes = [], indice_actuel: indice, prochain } = r;
+        // Sauts et distance restants : calculés par Backend/module/jeu/route.py (décompte du jeu compris)
+        const sauts = r.sauts_restants ?? (etapes.length ? etapes.length - 1 - (indice ?? 0) : prochain?.sauts_restants);
+        const restantes = sauts ? etapes.slice(-sauts) : [];
         const suivant = restantes[0] || (prochain && { systeme: prochain.systeme, classe: prochain.classe });
-        ecrire('prochain-saut', suivant ? suivant.systeme : '—');
-        ecrire('sauts-restants', etapes.length ? String(restantes.length) : (prochain?.sauts_restants != null ? String(prochain.sauts_restants) : '—'));
-        ecrire('distance-restante', etapes.length ? restantes.reduce((t, e) => t + (e.distance || 0), 0).toFixed(1) + ' al' : '—');
+        const restante = r.distance_restante ?? (etapes.length ? restantes.reduce((t, e) => t + (e.distance || 0), 0) : null);
+        ecrire('prochain-saut', sauts === 0 ? 'Arrivé' : suivant ? suivant.systeme : '—');
+        ecrire('sauts-restants', sauts != null ? String(sauts) : '—');
+        ecrire('distance-restante', restante != null ? decimales(restante, 1) + ' al' : '—');
+
+        // Barre de progression (distance parcourue sur la distance totale)
+        const bloc = $('progression-route');
+        bloc.hidden = etapes.length < 2 || r.progression == null;
+        if (!bloc.hidden) {
+            bloc.dataset.etat = sauts === 0 ? 'arrivee' : '';
+            ecrire('route-destination', `→ ${r.destination || etapes[etapes.length - 1].systeme}`);
+            ecrire('route-pourcent', Math.round(r.progression * 100) + ' %');
+            jauge('route', r.progression, 'ok');
+            const total = r.nombre_sauts ?? etapes.length - 1;
+            ecrire('route-detail', `${decimales(r.distance_parcourue ?? 0, 1)} / ${decimales(r.distance_totale ?? 0, 1)} al · saut ${total - (sauts ?? total)} sur ${total}`
+                + (r.source === 'jeu' ? ' · décompte du jeu' : ''));
+        }
 
         remplir($('liste-route'), etapes.map((e, i) => {
             const li = ligneEtoile(e.systeme, e.classe, i ? e.distance : null, e.ravitaillable);
@@ -355,7 +411,7 @@
             ok: `${nombre(p.total)} systèmes dans un rayon de ${p.rayon?.toFixed(1)} al` + (p.total > p.liste.length ? ` (${p.liste.length} plus proches affichés)` : ''),
             recherche: 'Recherche en cours auprès d\'EDSM…',
             erreur: 'EDSM ne répond pas. Nouvelle tentative au prochain saut.',
-            desactive: 'Recherche désactivée dans lecteur_logs.py.',
+            desactive: 'Recherche désactivée (Backend/data/config.toml, section [externe]).',
         }[p.etat] || 'En attente de la position et de la portée de saut.';
         ecrire('proches-resume', resume);
         remplir($('liste-proches'), (p.liste || []).map(s => ligneEtoile(s.nom, s.classe, s.distance, s.ravitaillable)));
@@ -374,8 +430,7 @@
         window.COVAS_REGLAGES?.majVaisseau(v.type);
         tous('.vital:not([data-libre])').forEach(el => { el.dataset.etat = el.classList.contains('bouclier') ? (boucliers === false ? 'critique' : '') : palier(v.coque); });
 
-        ecrire('carburant', s.carburant != null ? `${s.carburant.toFixed(1)}${v.carburant_max ? ' / ' + v.carburant_max : ''} t` : '—');
-        jauge('carburant', v.carburant_max ? s.carburant / v.carburant_max : 0, s.carburant != null && v.carburant_max && s.carburant / v.carburant_max < 0.25 ? 'critique' : 'ok');
+        rendreCarburant();
         const charge = s.soute ?? etat.soute.total;
         ecrire('soute-charge', v.soute_max != null ? `${nombre(charge || 0)} / ${v.soute_max} t` : '—');
         jauge('soute', v.soute_max ? (charge || 0) / v.soute_max : 0, 'ok');
@@ -387,6 +442,29 @@
         ecrire('groupe-tir', s.groupe_tir != null ? String.fromCharCode(65 + s.groupe_tir) : '—');
         ecrire('verriere', v.verriere_brisee ? 'Brisée' : 'Intacte');
         ecrire('chasseur', CHASSEUR[v.chasseur] || 'Aucun');
+    }
+
+    /** Réservoir : orange sous le seuil bas, rouge clignotant sous le seuil critique (seuils de
+        Backend/data/config.toml, envoyés par le backend), et le nombre de sauts estimé. */
+    function rendreCarburant() {
+        const c = etat.carburant || {}, s = etat.status, v = etat.vaisseau;
+        const niveau = s.carburant ?? c.niveau, capacite = c.capacite ?? v.carburant_max;
+        const part = niveau != null && capacite ? niveau / capacite : null;
+        const bas = c.seuil_bas ?? 0.25, critique = c.seuil_critique ?? 0.1;
+        const etatJauge = part == null ? 'ok' : part < critique ? 'alarme' : part < bas ? 'attention' : 'ok';
+        ecrire('carburant', niveau != null ? `${niveau.toFixed(1)}${capacite ? ' / ' + capacite : ''} t` : '—');
+        jauge('carburant', part ?? 0, etatJauge);
+        tous('[data-bloc="carburant"]').forEach(el => { el.dataset.etat = etatJauge; });
+
+        let note = c.sauts != null ? `≈ ${nombre(c.sauts)} saut${c.sauts > 1 ? 's' : ''}` : '';
+        if (c.sauts != null && c.source === 'fsd') note += ' (au pire)';
+        if (c.route && !c.route.suffisant) note = c.route.cible === 'etoile' ? 'Trop juste : étoile' : 'Trop juste : route';
+        ecrire('carburant-sauts', note);
+        tous('[data-v="carburant-sauts"]').forEach(el => {
+            el.dataset.alerte = c.route && !c.route.suffisant ? 'oui' : '';
+            el.title = c.conso ? `Consommation ≈ ${c.conso.toLocaleString('fr-FR')} t par saut (${{ historique: `moyenne des ${c.historique} derniers sauts`, fsd: 'maximum du FSD, faute d\'historique', config: 'valeur de secours de config.toml' }[c.source] || ''})`
+                + (c.route ? ` · route : ≈ ${c.route.besoin.toLocaleString('fr-FR')} t pour ${c.route.sauts} saut(s)` : '') : '';
+        });
     }
 
     function rendreStatus() {
@@ -548,6 +626,89 @@
         }), 'Soute vide');
     }
 
+    /** Montant signé : « +950 000 cr » ou « −1 515 cr ». */
+    const signe = n => (n < 0 ? '−' + creditsCourts(-n) : '+' + creditsCourts(n || 0));
+    function ecrireSigne(cle, n) {
+        ecrire(cle, n == null ? '—' : signe(n));
+        tous(`[data-v="${cle}"]`).forEach(el => { el.dataset.signe = n == null || n === 0 ? '' : n > 0 ? 'positif' : 'negatif'; });
+    }
+
+    /** Trajets commerciaux : dernier, session, en cours, historique (Backend/module/jeu/commerce.py). */
+    function rendreCommerce() {
+        const c = etat.commerce || {}, session = c.session || {};
+        ecrireSigne('commerce-dernier', c.dernier?.profit ?? null);
+        ecrireSigne('commerce-session', session.profit ?? null);
+        ecrireSigne('commerce-en-cours', c.en_cours?.profit ?? null);
+        const t = c.en_cours;
+        ecrire('commerce-detail', t
+            ? `Trajet en cours : ${t.de} → ${t.vers === '—' ? '?' : t.vers}${t.marchandises.length ? ' · ' + t.marchandises.join(', ') : ''}${t.cout ? ' · achats ' + creditsCourts(t.cout) : ''}${t.frais ? ' · drones ' + creditsCourts(t.frais) : ''}`
+            : `${session.trajets || 0} trajet${session.trajets > 1 ? 's' : ''} cette session${session.pertes ? ' · pertes ' + creditsCourts(session.pertes) : ''}`);
+        remplir($('liste-trajets'), (c.historique || []).map(h => {
+            const li = creer('li');
+            li.append(creer('span', 'nom', `${h.de} → ${h.vers}`));
+            li.lastChild.title = [h.marchandises.join(', '), h.fin && heure(h.fin) && new Date(h.fin).toLocaleString('fr-FR'),
+                h.cout && `achats ${credits(h.cout)}`, h.recette && `recette ${credits(h.recette)}`, h.frais && `drones ${credits(h.frais)}`,
+                (h.pertes || h.unites_perdues) && `pertes ${credits(h.pertes)} (${h.unites_perdues} t)`,
+                { mort: 'vaisseau détruit', largage: 'cargaison larguée', sortie: 'soute vidée sans vente' }[h.issue]].filter(Boolean).join(' · ');
+            li.append(creer('span', 'discret', h.marchandises.length > 2 ? `${h.marchandises.length} marchandises` : h.marchandises.join(', ')));
+            const valeur = creer('span', 'valeur', signe(h.profit));
+            valeur.dataset.signe = h.profit > 0 ? 'positif' : h.profit < 0 ? 'negatif' : '';
+            li.append(valeur);
+            return li;
+        }), 'Aucun trajet terminé.');
+    }
+
+    /** Les 5 derniers astéroïdes prospectés (Backend/module/jeu/prospection.py). */
+    function rendreMinage() {
+        const m = etat.minage || {};
+        ecrire('minage-resume', m.prospectes ? `${m.prospectes} astéroïde${m.prospectes > 1 ? 's' : ''} prospecté${m.prospectes > 1 ? 's' : ''}, ${m.interessants || 0} à miner` : 'Lancez un drone de prospection sur un astéroïde.');
+        remplir($('liste-prospections'), (m.derniers || []).map(a => {
+            const li = creer('li', a.interessant ? 'a-miner' : '');
+            const tete = creer('div', 'tete');
+            tete.append(creer('span', 'nom', `Contenu ${a.contenu.toLowerCase()}`));
+            if (a.noyau) { const n = creer('span', 'noyau', `Noyau : ${a.noyau}`); tete.append(n); }
+            if (a.restant != null && a.restant < 100) tete.append(creer('span', 'discret', `reste ${Math.round(a.restant)} %`));
+            tete.append(creer('span', 'discret', heure(a.h)));
+            const pastilles = creer('ul', 'pastilles');
+            a.materiaux.forEach(x => pastilles.append(creer('li', x.interessant ? 'interessant' : '', `${x.nom} ${decimales(x.pourcentage, 1)} %`)));
+            li.append(tete, pastilles);
+            return li;
+        }), 'Aucun astéroïde prospecté.');
+    }
+
+    /** EDSM, Spansh, Inara (externe.js). */
+    function rendreExterne() {
+        window.COVAS_EXTERNE?.rendre(etat.externe, etat.position.systeme, etat.exploration);
+    }
+
+    /** Matériaux d'ingénieur par catégorie, avec le filtre « presque pleins » (Backend/module/jeu/materiaux.py). */
+    let filtreMateriaux = lirePreference('covas-filtre-materiaux') || 'tous';
+    function rendreMateriaux() {
+        const m = etat.materiaux || {};
+        ecrire('materiaux-presque', m.presque_pleins ? `(${m.presque_pleins})` : '');
+        tous('[data-filtre-materiaux]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filtreMateriaux === filtreMateriaux)));
+        const blocs = [];
+        (m.categories || []).forEach(c => {
+            const liste = c.materiaux.filter(x => filtreMateriaux === 'tous' || x.etat !== 'ok');
+            if (!liste.length) return;
+            blocs.push(creer('h3', '', `${c.titre} (${liste.length})`));
+            liste.forEach(x => {
+                const ligne = creer('div', 'ligne-materiau');
+                ligne.dataset.etat = x.etat;
+                ligne.title = `Grade ${x.grade} · limite ${x.limite}`;
+                const barre = creer('span', 'mini-jauge');
+                const remplissage = creer('i');
+                remplissage.style.width = Math.min(100, x.part * 100) + '%';
+                barre.append(remplissage);
+                ligne.append(creer('span', 'grade', 'G' + x.grade), creer('span', 'nom', x.nom), barre, creer('span', 'valeur', `${x.quantite}/${x.limite}`));
+                blocs.push(ligne);
+            });
+        });
+        const conteneur = $('liste-materiaux');
+        conteneur.replaceChildren(...blocs);
+        if (!blocs.length) conteneur.append(creer('p', 'vide', filtreMateriaux === 'tous' ? 'Stock inconnu : il arrive au lancement du jeu.' : 'Aucun matériau presque plein.'));
+    }
+
     function rendreCommandant() {
         const { rangs = {}, progression = {} } = etat.commandant;
         const lignes = Object.keys(DOMAINES).filter(d => rangs[d] != null).map(d => {
@@ -696,6 +857,41 @@
         return li;
     }
 
+    /** Données pas encore vendues : total, systèmes et corps, les corps les plus rentables. */
+    function rendreDonneesExplo() {
+        const d = etat.donnees_explo || {};
+        ecrire('vente-total', d.total != null ? '≈ ' + creditsCourts(d.total) : '—');
+        ecrire('vente-systemes', nombre(d.systemes ?? 0));
+        ecrire('vente-corps', nombre(d.corps ?? 0));
+        ecrire('vente-detail', `Cartographie ≈ ${creditsCourts(d.cartographie || 0)}${d.bonus ? ` (bonus de système ${creditsCourts(d.bonus)})` : ''} · biologie ≈ ${creditsCourts(d.bio || 0)} (${d.especes || 0} espèce${d.especes > 1 ? 's' : ''})`);
+        const v = d.derniere_vente;
+        let verif = 'Aucune vente de cartographie connue.';
+        if (v?.paye) {
+            const ecart = Math.round((v.estimation - v.paye) / v.paye * 100);
+            verif = `Dernière vente : estimée ≈ ${creditsCourts(v.estimation)}, payée ${creditsCourts(v.paye)} (écart ${ecart > 0 ? '+' : ''}${ecart} %)`;
+        }
+        ecrire('vente-verif', verif);
+        const lignes = (d.top || []).map(c => {
+            const li = creer('li');
+            li.append(creer('span', 'nom', c.nom));
+            li.lastChild.title = [c.systeme, c.classe, c.cartographie ? 'cartographié' : `≈ ${creditsCourts(c.valeur_carto)} une fois cartographié`].filter(Boolean).join(' · ');
+            if (c.premiere_decouverte) { const m = creer('span', 'marque', '1re'); m.title = 'Première découverte'; li.append(m); }
+            if (c.cartographie) { const m = creer('span', 'marque', 'carto'); m.title = 'Cartographié'; li.append(m); }
+            li.append(creer('span', 'valeur', creditsCourts(c.valeur)));
+            return li;
+        });
+        (d.bio_liste || []).slice(0, 5).forEach(b => {
+            const li = creer('li');
+            li.append(creer('span', 'nom', b.nom));
+            li.lastChild.title = [b.systeme, b.bonus ? 'bonus du premier pas' : null].filter(Boolean).join(' · ');
+            const m = creer('span', 'marque', 'Vie'); m.dataset.t = 'vie'; li.append(m);
+            li.append(creer('span', 'valeur', creditsCourts(b.valeur)));
+            lignes.push(li);
+        });
+        remplir($('liste-vente'), lignes, 'Rien à vendre pour l\'instant.');
+        rendreExploration();
+    }
+
     /** facteur : 5 si personne n'a encore posé le pied ici, comme le total affiché au-dessus. */
     function ligneBio(l, facteur) {
         const li = creer('li');
@@ -738,9 +934,13 @@
         const ici = ficheActuelle()?.id;
         ecrire('explo-total', x.total ? `≈ ${creditsCourts(x.total_carto)}` : '—');
         ecrire('explo-vie', x.bio_max ? `≤ ${creditsCourts(x.bio_max)}` : '—');
-        ecrire('explo-vendre', creditsCourts(session.a_vendre || 0));
-        ecrire('exo-vendre', creditsCourts(session.exo || 0));
-        ecrire('explo-resume', x.corps?.length ? `${x.corps.length} corps connus · ${x.premieres || 0} première${x.premieres > 1 ? 's' : ''} découverte${x.premieres > 1 ? 's' : ''} · exobiologie à vendre ${creditsCourts(session.exo || 0)}` : 'Lancez un balayage du système pour estimer ses corps.');
+        // À vendre : le suivi enregistré sur le disque (toutes sessions), sinon la session
+        const donnees = etat.donnees_explo || {};
+        const aVendre = donnees.total ?? ((session.a_vendre || 0) + (session.exo || 0));
+        const bioAVendre = donnees.bio ?? session.exo ?? 0;
+        ecrire('explo-vendre', creditsCourts(aVendre));
+        ecrire('exo-vendre', creditsCourts(bioAVendre));
+        ecrire('explo-resume', x.corps?.length ? `${x.corps.length} corps connus · ${x.premieres || 0} première${x.premieres > 1 ? 's' : ''} découverte${x.premieres > 1 ? 's' : ''} · exobiologie à vendre ${creditsCourts(bioAVendre)}` : 'Lancez un balayage du système pour estimer ses corps.');
         remplir($('liste-corps'), (x.corps || []).map(f => ligneCorps(f, ici)), 'Aucun corps scanné dans ce système.');
         remplir($('liste-corps-nomade'), (x.corps || []).filter(f => f.bio || f.atterrissable).slice(0, 12).map(f => ligneCorps(f, ici)), 'Aucun corps posable scanné.');
         rendreCarteScan();
@@ -781,7 +981,6 @@
     // ----------------------------------------------------------------
     const distanceLisible = m => (m == null ? '—' : m >= 1000
         ? (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' km' : Math.round(m) + ' m');
-    const decimales = (x, n) => x.toLocaleString('fr-FR', { minimumFractionDigits: n, maximumFractionDigits: n });
     const angle = x => (x == null ? '—' : decimales(x, 4) + '°');
 
     /** Où se trouve le cap visé par rapport au regard du commandant. */
@@ -925,7 +1124,7 @@
         session: [rendrePosition],
         commandant: [rendreEntete, rendreCommandant],
         vaisseau: [rendreEntete, rendreVaisseau],
-        position: [rendreEntete, rendrePosition, rendreSurface, rendreExploration],
+        position: [rendreEntete, rendrePosition, rendreSurface, rendreExploration, rendreExterne],
         sol: [rendreSurface],
         chasse: [rendreChasse],
         pilotage: [rendrePilotage],
@@ -938,6 +1137,12 @@
         combat: [rendreCombat],
         missions: [rendreMissions],
         proches: [rendreProches],
+        carburant: [rendreCarburant],
+        donnees_explo: [rendreDonneesExplo],
+        commerce: [rendreCommerce],
+        minage: [rendreMinage],
+        materiaux: [rendreMateriaux],
+        externe: [rendreExterne],
     };
 
     function rendreTout() {
@@ -1035,6 +1240,7 @@
     function appliquerInterface() {
         if (affichee && affichee.mode !== voulue.mode) protectionCommandes = performance.now() + PROTECTION_COMMANDES;
         document.body.dataset.mode = voulue.mode;
+        window.COVAS_SECOND_ECRAN?.mode(voulue.mode);       // téléphone : l'onglet Combat suit la bascule
         if (affichee?.commandes !== voulue.commandes) {
             tous('[data-commandes]').forEach(bloc => { bloc.hidden = bloc.dataset.commandes !== voulue.commandes; });
             ecrire('commandes-contexte', CONTEXTES_COMMANDES[voulue.commandes]);
@@ -1158,7 +1364,32 @@
         } else if (message.type === 'reglages') {
             window.COVAS_REGLAGES?.recevoir(message);
             marquerTouches(message.reglages);
+        } else if (message.type === 'ecoute') {
+            afficherEcoute(message);
+        } else if (['acces', 'pin', 'refus', 'second_ecran'].includes(message.type)) {
+            window.COVAS_SECOND_ECRAN?.recevoir(message);      // second écran : PIN, adresse du PC
         }
+    }
+
+    /** Commande depuis un autre appareil sans code (PIN) : la fenêtre du code s'ouvre à la place. */
+    const autorise = () => simulation || !window.COVAS_SECOND_ECRAN || window.COVAS_SECOND_ECRAN.autoriser();
+
+    /** Données externes (route Spansh, profil Inara, fiche EDSM) : le backend interroge Internet. */
+    function envoyerDemande(demande) {
+        if (simulation) {
+            window.COVAS_DEMO?.demande?.(demande);
+            return true;
+        }
+        if (!socket || socket.readyState !== WebSocket.OPEN || !autorise()) return false;
+        socket.send(JSON.stringify({ demande }));
+        return true;
+    }
+
+    /** Message brut au backend (code du second écran). */
+    function envoyerBrut(donnees) {
+        if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+        socket.send(JSON.stringify(donnees));
+        return true;
     }
 
     /** Réglages modifiés (reglages.js) : le backend les enregistre et les renvoie à toutes les interfaces. */
@@ -1168,6 +1399,7 @@
             return true;
         }
         if (socket && socket.readyState === WebSocket.OPEN) {
+            if (!autorise()) return false;
             socket.send(JSON.stringify({ reglages, rev }));
             return true;
         }
@@ -1184,12 +1416,63 @@
         hologrammes.forEach(h => { if (h.id === plan.id) h.poserPlan(plan, plan.id); });
     }
 
-    function envoyerAction(action) {
+    /** Bouton d'action : la commande part (accusé visible) ou ne part pas (refus visible et expliqué).
+        Avant, un clic sans liaison ne faisait rien du tout, sans un mot. */
+    function envoyerAction(action, bouton) {
         if (simulation) {
             window.COVAS_DEMO?.action?.(action);       // la simulation répond elle-même (aucune touche)
+            marquerBouton(bouton, 'envoye');
             return;
         }
-        if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ action }));
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            marquerBouton(bouton, 'refuse');
+            noterLocal(`Liaison avec le COVAS coupée : « ${(bouton?.textContent || action).trim()} » n'est pas parti`);
+            return;
+        }
+        if (!autorise()) { marquerBouton(bouton, 'refuse'); return; }
+        socket.send(JSON.stringify({ action }));
+        marquerBouton(bouton, 'envoye');
+    }
+
+    function marquerBouton(bouton, classe) {
+        if (!bouton?.classList) return;
+        bouton.classList.remove('envoye', 'refuse');
+        void bouton.offsetWidth;                 // relance l'effet si on reclique tout de suite
+        bouton.classList.add(classe);
+        setTimeout(() => bouton.classList.remove(classe), 700);
+    }
+
+    /** Ligne du journal écrite par l'interface elle-même (liaison coupée...). */
+    let idLocal = -1;
+    function noterLocal(texte, gravite = 'attention') {
+        recevoir({ type: 'evenement', evenement: { id: idLocal--, h: new Date().toISOString(), nom: 'COVAS',
+            categorie: 'covas', gravite, texte, hostile: false, n: 1 } });
+    }
+
+    // ----------------------------------------------------------------
+    //  ÉCOUTE DU MICRO (main.py) : état, dernière phrase entendue, temps de réponse
+    // ----------------------------------------------------------------
+    const ETATS_ECOUTE = { ecoute: 'Micro : écoute', parole: 'Micro : voix…', analyse: 'Analyse…',
+        pause: 'Micro en pause', erreur: 'Micro en panne', alertes: 'Alertes seules' };
+    function afficherEcoute(message) {
+        const bouton = $('etat-ecoute');
+        if (!bouton) return;
+        bouton.hidden = false;
+        bouton.dataset.etat = message.etat;
+        ecrire('ecoute', ETATS_ECOUTE[message.etat] || message.etat);
+        const details = [];
+        if (message.micro) details.push(`Micro : ${message.micro}`);
+        if (message.modele) details.push(`Modèle vocal : ${message.modele}`);
+        if (message.latence != null) details.push(`Temps de réponse moyen : ${String(message.latence).replace('.', ',')} s`);
+        if (message.etat === 'alertes') details.push('Version sans reconnaissance vocale : les boutons et le champ « Écrire au COVAS » fonctionnent.');
+        details.push('Clic : ouvrir le rapport de diagnostic (à envoyer en cas de souci)');
+        bouton.title = details.join('\n');
+        if (message.derniere !== undefined) {
+            const ligne = $('derniere-entendue');
+            ligne.hidden = !message.derniere;
+            ecrire('entendu', message.derniere);
+            ecrire('entendu-duree', message.duree != null ? `${String(message.duree).replace('.', ',')} s` : '');
+        }
     }
 
     /** Phrase écrite au COVAS : le backend la traite comme si elle suivait « Covas ». */
@@ -1198,7 +1481,7 @@
             window.COVAS_DEMO?.question?.(question);
             return true;
         }
-        if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+        if (!socket || socket.readyState !== WebSocket.OPEN || !autorise()) return false;
         socket.send(JSON.stringify({ question }));
         return true;
     }
@@ -1408,8 +1691,17 @@
         // Onglets de la route
         tous('[data-onglet]').forEach(bouton => {
             bouton.onclick = () => {
-                tous('[data-onglet]').forEach(b => b.setAttribute('aria-selected', String(b === bouton)));
-                tous('[data-contenu]').forEach(c => { c.hidden = c.dataset.contenu !== bouton.dataset.onglet; });
+                const panneau = bouton.closest('.panneau') || document;      // chaque panneau a ses onglets
+                panneau.querySelectorAll('[data-onglet]').forEach(b => b.setAttribute('aria-selected', String(b === bouton)));
+                panneau.querySelectorAll('[data-contenu]').forEach(c => { c.hidden = c.dataset.contenu !== bouton.dataset.onglet; });
+            };
+        });
+
+        tous('[data-filtre-materiaux]').forEach(bouton => {
+            bouton.onclick = () => {
+                filtreMateriaux = bouton.dataset.filtreMateriaux;
+                garderPreference('covas-filtre-materiaux', filtreMateriaux);
+                rendreMateriaux();
             };
         });
 
@@ -1417,7 +1709,7 @@
         tous('[data-action]').forEach(bouton => {
             bouton.onclick = () => {
                 if (bouton.closest('[data-commandes], .vue-surface, .vue-chasseur') && performance.now() < protectionCommandes) return;
-                envoyerAction(bouton.dataset.action);
+                envoyerAction(bouton.dataset.action, bouton);
             };
         });
         tous('.parler').forEach(formulaire => {
@@ -1430,6 +1722,7 @@
         });
         installerBoussole();
         installerQuitter();
+        $('etat-ecoute').onclick = () => window.pywebview?.api?.ouvrir_diagnostic?.();
         $('selecteur-mode').onclick = () => {
             modeChoisi = { auto: 'combat', combat: 'nav', nav: 'auto' }[modeChoisi];
             garderPreference('covas-mode', modeChoisi);
@@ -1451,6 +1744,9 @@
         tic();
         setInterval(tic, 1000);
 
+        window.COVAS_SECOND_ECRAN?.installer({ envoyer: envoyerBrut });
+        window.COVAS_EXTERNE?.installer({ creer, ecrire, remplir, creditsCourts, nombre, envoyerDemande,
+            lire: cle => document.querySelector(`[data-v="${cle}"]`)?.textContent || '' });
         rendreTout();
         if (MODE_APP) installerAccueil();
         else if (new URLSearchParams(location.search).has('demo') || location.protocol === 'https:') lancerSimulation();

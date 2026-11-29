@@ -1,6 +1,6 @@
 # Script des répliques du COVAS
 
-**153 répliques** au total.
+**173 répliques** au total.
 
 Chaque ligne = un fichier.
 
@@ -139,10 +139,61 @@ un, le rapport reste à l'écran et la réplique ci-dessus l'annonce.
 | `alerte_surchauffe` | `data/son/Alertes/Surchauffe2.mp3` | Température critique, commandant. |
 | `alerte_carburant` | `data/son/Alertes/Carburant1.mp3` | Niveau de carburant bas. |
 | `alerte_carburant` | `data/son/Alertes/Carburant2.mp3` | Commandant, il faut faire le plein rapidement. |
+| `alerte_carburant_critique` | `data/son/Alertes/CarburantCritique.mp3` | Carburant critique, commandant ! Il faut écoper ou ravitailler sans attendre. |
+| `alerte_carburant_route` | `data/son/Alertes/CarburantRoute.mp3` | Commandant, le carburant ne suffira pas pour finir la route. |
+| `alerte_carburant_etoile` | `data/son/Alertes/CarburantEtoile.mp3` | Attention, nous n'atteindrons pas la prochaine étoile écopable avec ce carburant. |
 | `verriere_brisee` | `data/son/Alertes/VerriereBrisee.mp3` | Verrière brisée ! Oxygène de secours activé. |
 | `kill_confirme` | `data/son/Alertes/Kill1.mp3` | Cible détruite. |
 | `kill_confirme` | `data/son/Alertes/Kill2.mp3` | Ennemi éliminé. Joli tir, commandant. |
 | `kill_confirme` | `data/son/Alertes/Kill3.mp3` | Une menace de moins. |
+
+## Voyage (route tracée)
+
+Le COVAS dit d'abord la phrase avec le nombre de sauts, assemblée avec les morceaux du studio
+(groupe « Route » : « Route tracée : » + douze + « sauts. »). Ces répliques fixes, sans nombre,
+la remplacent tant qu'un morceau manque, et pour le dernier saut et l'arrivée.
+
+| Quand | Fichier | Phrase à dire |
+|---|---|---|
+| `route_tracee` | `data/son/Route/RouteTracee.mp3` | Route tracée, commandant. |
+| `route_mi_parcours` | `data/son/Route/MiParcours.mp3` | Nous sommes à mi-parcours, commandant. |
+| `route_sauts_restants` | `data/son/Route/PlusQueQuelques.mp3` | Plus que quelques sauts avant la destination. |
+| `route_dernier_saut` | `data/son/Route/DernierSaut.mp3` | Dernier saut avant la destination, commandant. |
+| `route_arrivee` | `data/son/Route/Arrivee.mp3` | Nous sommes arrivés à destination, commandant. |
+
+## Commerce et soute
+
+Le bilan dit d'abord le montant, assemblé avec les morceaux du studio (« Bénéfice du trajet : » +
+« neuf cent cinquante mille crédits »). Ces répliques le remplacent tant qu'un morceau manque.
+
+| Quand | Fichier | Phrase à dire |
+|---|---|---|
+| `soute_pleine` | `data/son/Commerce/SoutePleine.mp3` | Soute pleine, commandant. |
+| `commerce_benefice` | `data/son/Commerce/Benefice.mp3` | Vente terminée. Ce trajet est rentable, commandant. |
+| `commerce_perte` | `data/son/Commerce/Perte.mp3` | Vente terminée, mais ce trajet nous a coûté de l'argent. |
+
+## Minage (prospecteurs)
+
+Le COVAS dit d'abord la phrase assemblée avec les morceaux du studio (groupes « Minage » et « Noms des
+minerais » : « Astéroïde riche en » + « platine » + « trente-deux » + « pour cent »). Ces répliques
+la remplacent quand le minerai n'a pas de nom enregistré.
+
+| Quand | Fichier | Phrase à dire |
+|---|---|---|
+| `minage_riche` | `data/son/Minage/Riche.mp3` | Astéroïde intéressant, commandant. Le détail est à l'écran. |
+| `minage_noyau` | `data/son/Minage/Noyau.mp3` | Noyau détecté ! Cet astéroïde peut être fracturé. |
+| `minage_sans_interet` | `data/son/Minage/SansInteret.mp3` | Rien d'intéressant dans celui-là. |
+
+## Matériaux d'ingénieur
+
+Le COVAS dit d'abord « Stock presque plein : » (ou « Stock plein : ») + le nom du matériau, avec les
+morceaux du studio (groupes « Matériaux » et « Noms des matériaux »). Pour un matériau dont le nom
+n'est pas enregistré, il dit l'une de ces répliques ; le nom exact est à l'écran.
+
+| Quand | Fichier | Phrase à dire |
+|---|---|---|
+| `materiau_presque_plein` | `data/son/Materiaux/PresquePlein.mp3` | Un matériau d'ingénieur est presque au maximum, commandant. |
+| `materiau_plein` | `data/son/Materiaux/Plein.mp3` | Stock plein pour un matériau d'ingénieur. Le surplus sera perdu. |
 
 ## Refus et erreurs
 
@@ -211,3 +262,11 @@ un, le rapport reste à l'écran et la réplique ci-dessus l'annonce.
 | `scan_bio` | `data/son/Exploration/ScanBio.mp3` | Signaux biologiques détectés sur ce corps. |
 | `exo_analyse` | `data/son/Exploration/ExoAnalyse.mp3` | Analyse terminée, commandant. Échantillon enregistré. |
 | `exo_distance_ok` | `data/son/Exploration/ExoDistance.mp3` | Distance suffisante. Vous pouvez prélever. |
+| `exploration_palier` | `data/son/Exploration/Palier.mp3` | Nos données d'exploration commencent à valoir une petite fortune, commandant. |
+| `exploration_rappel` | `data/son/Exploration/RappelVente.mp3` | Cette station rachète les données d'exploration, commandant. |
+| `exobio_rappel` | `data/son/Exploration/RappelBio.mp3` | Vista Genomics est ici : pensez à vendre nos analyses biologiques. |
+| `exploration_perdue` | `data/son/Exploration/DonneesPerdues.mp3` | Nos données d'exploration non vendues sont perdues, commandant. |
+
+Les paliers, le rappel à l'amarrage et la perte disent d'abord le montant, assemblé avec les morceaux
+du studio (« Données d'exploration non vendues : » + « douze millions de crédits »). Les quatre
+répliques ci-dessus les remplacent tant qu'un morceau manque.

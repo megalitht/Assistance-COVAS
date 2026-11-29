@@ -14,6 +14,7 @@ Le studio vocal (module/studio/studio.py) propose donc ces morceaux à enregistr
 Les noms de systèmes, de stations et de planètes sont trop nombreux pour être enregistrés :
 la voix dit où en est le vaisseau, le nom exact est à l'écran.
 """
+import logging
 import os
 import re
 import tempfile
@@ -24,7 +25,11 @@ from itertools import count
 import numpy as np
 
 from module.jeu import avaries
+from module.jeu import prospection
+from module.jeu.materiaux_table import MATERIAUX
 from module.son import sons
+
+_log = logging.getLogger(__name__)
 
 DOSSIER_BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOSSIER = "data/son/Morceaux"
@@ -80,11 +85,38 @@ _FIXES = {
         ("VieDetectee", "Vie détectée. Jusqu'à"), ("PremierPas", "Personne n'y a encore posé le pied."),
         ("AnalyseTerminee", "Analyse terminée."), ("ValeurDe", "Valeur :"),
         ("AvecBonus", "avec le bonus du premier pas."),
+        ("DonneesNonVendues", "Données d'exploration non vendues :"),
+        ("StationRachete", "Cette station rachète nos données d'exploration."),
+        ("VistaGenomics", "Vista Genomics est ici."),
+        ("AnalysesNonVendues", "Analyses biologiques non vendues :"),
+        ("DonneesPerdues", "Données d'exploration perdues :"),
+        ("BeneficeTrajet", "Bénéfice du trajet :"), ("PerteTrajet", "Perte sur ce trajet :"),
+    ],
+    "Minage": [
+        ("AsteroideRicheEn", "Astéroïde riche en"), ("NoyauDetecte", "Noyau détecté :"),
+    ],
+    "Materiaux": [
+        ("StockPresquePlein", "Stock presque plein :"), ("StockPlein", "Stock plein :"),
+    ],
+    "Route": [
+        ("RouteTracee", "Route tracée :"), ("MiParcours", "Mi-parcours."), ("IlReste", "Il reste"),
+        ("Saut", "saut."), ("Sauts", "sauts."),
     ],
 }
 _GROUPES = {"Rapport": "Rapport d'avarie", "Modules": "Noms des modules", "Nombres": "Nombres",
             "Heure": "Heure", "Date": "Date", "Position": "Position",
-            "Valeurs": "Primes et valeurs"}
+            "Valeurs": "Primes et valeurs", "Route": "Route", "Minage": "Minage",
+            "Minerais": "Noms des minerais", "Materiaux": "Matériaux",
+            "NomsMateriaux": "Noms des matériaux"}
+# Matériaux dont le nom est enregistré : ceux qui se remplissent le plus chez le commandant
+# (journaux : données chiffrées des scans de vaisseaux, bruts les plus ramassés). Les autres :
+# réplique fixe, le nom exact reste à l'écran.
+MATERIAUX_VOIX = (
+    "adaptiveencryptors", "shielddensityreports", "decodedemissiondata", "shieldpatternanalysis",
+    "emissiondata", "encryptionarchives", "bulkscandata", "shieldcyclerecordings",
+    "shieldsoakanalysis", "scandatabanks", "carbon", "phosphorus", "sulphur", "iron", "nickel",
+    "tellurium", "ruthenium", "antimony", "wornshieldemitters", "focuscrystals",
+)
 
 
 def nombre(n, feminin=False):
@@ -135,6 +167,14 @@ def _id_module(nom):
     return _ident("Modules", _nom_fichier(nom))
 
 
+def _id_minerai(cle):
+    return _ident("Minerais", _nom_fichier(prospection.NOMS[cle]))
+
+
+def _id_materiau(cle):
+    return _ident("NomsMateriaux", _nom_fichier(MATERIAUX[cle][2]))
+
+
 def _texte_heure(h):
     return f"{nombre(h, feminin=True)} heure{'s' if h > 1 else ''}"
 
@@ -167,6 +207,16 @@ def catalogue():
         ajouter("Position", _ident("Position", nom), texte, "le nom exact reste à l'écran")
     for nom, texte in _FIXES["Valeurs"]:
         ajouter("Valeurs", _ident("Valeurs", nom), texte, "primes, valeur des planètes et de la vie")
+    for nom, texte in _FIXES["Minage"]:
+        ajouter("Minage", _ident("Minage", nom), texte, "« Astéroïde riche en » + minerai + pourcentage")
+    for cle in prospection.VOIX:
+        ajouter("Minerais", _id_minerai(cle), prospection.NOMS[cle].lower(), "minerai annoncé par les prospecteurs")
+    for nom, texte in _FIXES["Materiaux"]:
+        ajouter("Materiaux", _ident("Materiaux", nom), texte, "« Stock presque plein : » + nom du matériau")
+    for cle in MATERIAUX_VOIX:
+        ajouter("NomsMateriaux", _id_materiau(cle), MATERIAUX[cle][2].lower(), "matériau d'ingénieur dont le stock se remplit")
+    for nom, texte in _FIXES["Route"]:
+        ajouter("Route", _ident("Route", nom), texte, "« Route tracée : douze sauts. », « Il reste cinq sauts. »")
     return lignes
 
 
@@ -254,6 +304,65 @@ def pour_bio(bio):
     v = lambda nom: _ident("Valeurs", nom)
     ids = [v("VieDetectee"), *montant(bio["max_bonus"])]
     return ids + ([PAUSE, v("PremierPas")] if bio.get("bonus") else [])
+
+
+def pour_route(annonce, sauts):
+    """« Route tracée : douze sauts. », « Mi-parcours. Il reste six sauts. », « Il reste cinq sauts. »
+    None pour une annonce sans nombre (dernier saut, arrivée) : la réplique fixe est dite."""
+    r = lambda nom: _ident("Route", nom)
+    if annonce not in ("route_tracee", "mi_parcours", "sauts_restants") or not 0 < sauts <= 999:
+        return None
+    nombre = [*_entier(sauts), r("Saut" if sauts == 1 else "Sauts")]
+    if annonce == "route_tracee":
+        return [r("RouteTracee"), *nombre]
+    if annonce == "mi_parcours":
+        return [r("MiParcours"), PAUSE, r("IlReste"), *nombre]
+    return [r("IlReste"), *nombre]
+
+
+def pour_donnees(annonce, montant_credits):
+    """Données non vendues : palier franchi, rappel à l'amarrage, perte à la destruction.
+    annonce : "palier", "rappel_cartographie", "rappel_bio" ou "perdu"."""
+    v = lambda nom: _ident("Valeurs", nom)
+    debut = {"palier": [v("DonneesNonVendues")],
+             "rappel_cartographie": [v("StationRachete"), PAUSE, v("DonneesNonVendues")],
+             "rappel_bio": [v("VistaGenomics"), PAUSE, v("AnalysesNonVendues")],
+             "perdu": [v("DonneesPerdues")]}.get(annonce)
+    return debut + montant(montant_credits) if debut else None
+
+
+def pour_prospection(annonce):
+    """« Noyau détecté : alexandrite. Astéroïde riche en platine, trente-deux pour cent. »
+    None si un minerai n'a pas de nom enregistré (la réplique fixe est dite)."""
+    m = lambda nom: _ident("Minage", nom)
+    ids = []
+    if annonce.get("noyau"):
+        if annonce["noyau"] not in prospection.VOIX:
+            return None
+        ids += [m("NoyauDetecte"), _id_minerai(annonce["noyau"])]
+    if annonce.get("minerai"):
+        if annonce["minerai"] not in prospection.VOIX:
+            return None
+        if ids:
+            ids.append(PAUSE)
+        ids += [m("AsteroideRicheEn"), _id_minerai(annonce["minerai"])]
+        if annonce.get("pourcentage") is not None:
+            ids += [*_entier(min(100, round(annonce["pourcentage"]))), _ident("Rapport", "PourCent")]
+    return ids or None
+
+
+def pour_materiau(niveau, cle):
+    """« Stock presque plein : capture de cryptage évolutif. » None si le nom n'est pas enregistré."""
+    if cle not in MATERIAUX_VOIX:
+        return None
+    debut = "StockPlein" if niveau == "plein" else "StockPresquePlein"
+    return [_ident("Materiaux", debut), _id_materiau(cle)]
+
+
+def pour_bilan(profit):
+    """Bilan d'un trajet commercial : « Bénéfice du trajet : » ou « Perte sur ce trajet : » + montant."""
+    v = lambda nom: _ident("Valeurs", nom)
+    return [v("BeneficeTrajet" if profit >= 0 else "PerteTrajet"), *montant(abs(profit))]
 
 
 def pour_analyse(total, bonus):
@@ -382,5 +491,5 @@ def assembler(ids):
         chemin = os.path.join(tempfile.gettempdir(), f"covas_morceaux_{next(_numero) % 6}.wav")
         return sons.ecrire_wav(chemin, sortie, TAUX)
     except Exception as erreur:
-        print(f"[Morceaux] Assemblage impossible : {erreur!r}")
+        _log.warning(f"Assemblage impossible : {erreur!r}")
         return None

@@ -44,7 +44,11 @@ CORRECTIONS = [
     (r"\b(?:fst|fsb|fsg|efsd|ffsd)\b", "fsd"),
     # Mot de réveil
     (r"\b(?:cova|covasse|kovasse|cobas|kobas|gova|govas|covaz|kovaz|kovass|covass"
-     r"|covers|cover|kovers|kover|cauvas|cofas)\b", "covas"),
+     r"|covers|cover|kovers|kover|cauvas|cofas"
+     # entendus le 29/11/2026 (petit et grand modèle) quand on dit « Covas »
+     r"|coves|coveuse|couveuse|corveuse|corvose|kovuz|covid|couvas|kovac|kovacs)\b", "covas"),
+    # Seulement en tête de phrase : ce sont aussi des mots du jeu (la Corvette fédérale)
+    (r"^(?:(?:he|hey|eh) )?(?:corvette|corvet|covert)\b", "covas"),
     # Divers
     (r"\bhe\s*u\s*d\b", "hud"),
     (r"\bboust\b", "boost"),
@@ -244,10 +248,7 @@ def trouver_action_detail(texte: str, actions: dict, ignorees=()) -> Corresponda
 
 def trouver_action(texte: str, actions: dict, ignorees=()) -> str | None:
     """Clé de l'action demandée, ou None (voir trouver_action_detail)."""
-    resultat = trouver_action_detail(texte, actions, ignorees)
-    if resultat.cle and not resultat.exacte:
-        print(f"[Compréhension] Correspondance approchée : {resultat.cle} ({resultat.score:.0%})")
-    return resultat.cle
+    return trouver_action_detail(texte, actions, ignorees).cle
 
 
 def contient_reveil(texte: str, mots_reveil) -> bool:
@@ -272,15 +273,10 @@ def est_reveil_seul(texte: str, mots_reveil) -> bool:
 
 
 def vocabulaire_pour_whisper(actions: dict) -> str:
-    """Phrase d'amorce : Whisper écrit beaucoup mieux les mots qu'il « a déjà vus » ici."""
-    return ("Commandes vocales du COVAS dans Elite Dangerous. Covas, mets les NVG. "
-            "Covas, active le FSD. Sors le train d'atterrissage. Rentre le train d'atterrissage. "
-            "Remballe les points d'emport. Ouvre la soute. Coupe l'assistance de vol. Boost. "
-            "Pips aux moteurs, aux armes, aux boucliers. Mode croisière, mode combat. "
-            "Puce thermique, leurres, appontage, décollage, autopilote, HUD, "
-            "vision nocturne, phares, drone de prospection, chasseur, sous-système. "
-            "Frein à main, tourelle, rappelle le vaisseau, lampe, trousse de soin, "
-            "cellule d'énergie, échantillonneur. "
-            "Rapport d'avarie, état des dégâts. Comment va le vaisseau ? "
-            "Raconte-moi une histoire. Thargoïdes, Gardiens, Raxxla, Hutton Orbital, "
-            "Fuel Rats, Colonia, Jameson.")
+    """Phrase d'amorce donnée à Whisper : il écrit mieux les mots qu'il « a déjà vus » ici.
+    Elle doit rester COURTE et faite de vrais ordres « Covas, ... ». Mesuré le 29/11/2026 sur
+    15 phrases : l'ancienne amorce (longue liste de vocabulaire) faisait écrire « Corvus », « Coves »,
+    « Couveuse » au lieu de « Covas » (réveil reconnu 0 fois sur 14 avec le petit modèle, 11 avec
+    le grand) ; celle-ci : 14 sur 14 avec les deux modèles, et 15 décisions justes sur 15."""
+    return ("Covas, sors le train. Covas, mets les NVG. Covas, quelle heure est-il ? "
+            "Covas, énergie aux moteurs. Covas, ouvre la soute.")

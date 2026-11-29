@@ -34,19 +34,21 @@ Ce module ne touche ni au clavier ni au micro : il décide QUOI dire, main.py le
 """
 import asyncio
 import json
+import logging
 import os
 import random
-import sys
 import time
-import traceback
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
-from module.dialogue import morceaux
+from module import config
+from module.dialogue import jetons, morceaux
 from module.son import sons
 from module.dialogue.comprehension import (SEUIL_APPROCHE, meilleure_approche, normaliser, present,
-                                  similarite, trouver_action_detail)
+                                           similarite, trouver_action_detail)
+
+_log = logging.getLogger(__name__)
 
 DOSSIER_BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHEMIN_CONVERSATIONS = os.path.join(DOSSIER_BACKEND, "data", "conversations.json")
@@ -236,10 +238,13 @@ CONDITIONS = {
     "coque_critique": (lambda e, p: _coque(e) is not None and _coque(e) <= 0.4,
                        "coque sous 40 %"),
     "carburant_plein": (lambda e, p: (_part_carburant(e) or 0) >= 0.95, "réservoir plein"),
-    "carburant_bas": (lambda e, p: _part_carburant(e) is not None and _part_carburant(e) < 0.25,
-                      "carburant sous 25 %"),
+    # Mêmes seuils que les alertes (data/config.toml, section [carburant])
+    "carburant_bas": (lambda e, p: _part_carburant(e) is not None
+                      and _part_carburant(e) < config.valeur("carburant", "seuil_bas") / 100,
+                      "carburant sous le seuil bas"),
     "carburant_critique": (lambda e, p: _part_carburant(e) is not None
-                           and _part_carburant(e) < 0.10, "carburant sous 10 %"),
+                           and _part_carburant(e) < config.valeur("carburant", "seuil_critique") / 100,
+                           "carburant sous le seuil critique"),
     "besoin_ravitaillement": (lambda e, p: _besoin_ravitaillement(e),
                               "carburant ou réparations à faire"),
     "services_ravitaillement": (lambda e, p: _services_ravitaillement(e),
@@ -755,6 +760,36 @@ class Decision:
     raison: str = ""
 
 
+# Ordres lourds de conséquences : jamais lancés sur un mot entendu à peu près (« des collages »
+# ne fait pas décoller). Il faut le mot exact, ou une règle de jetons.
+COMMANDES_RISQUEES = {"decollage", "fuite", "autopilote_station", "autopilote_route", "apontage",
+                      "ravitaillement", "services", "vitesse_zero", "plein_gaz", "fsd",
+                      "assistance_vol", "carte_galaxie", "carte_systeme"}
+SEUIL_RISQUE = 0.92
+
+
+def _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions, ignorees):
+    """Règle de data/jetons.json à suivre plutôt que les mots-clés, ou None.
+    Une règle d'au moins deux groupes (objet + sens, énergie + moteurs, heure + demande...) passe
+    avant un mot-clé seul ; une règle d'un groupe ne sert que si aucun mot-clé exact n'est trouvé.
+    Une question sans verbe de demande n'est jamais un ordre (« le train est sorti ? »)."""
+    regle = jetons.reconnaitre(texte_norm)
+    if regle is None:
+        return None
+    if regle.genre == "commande":
+        if regle.cible not in actions or regle.cible in ignorees:
+            return None
+        if question and not est_demande(texte_norm):
+            return None
+    elif not sujet(regle.cible):
+        return None
+    if cle_sujet and cle_sujet != regle.cible and score_sujet >= regle.lettres:
+        return None                     # une question écrite telle quelle reste prioritaire
+    if regle.groupes >= 2 or not (commande.exacte or cle_sujet):
+        return regle
+    return None
+
+
 def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=False):
     """
     texte         : phrase entendue (politesse déjà retirée)
@@ -763,6 +798,13 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
                     par le COVAS peut alors être prise en compte
     echo_possible : le COVAS parlait pendant l'écoute (sa voix a pu être captée)
     """
+    decision = _decider(texte, actions, ignorees, etat, reveil, echo_possible)
+    if decision.type == "commande":
+        jetons.noter_commande(decision.action)      # « rentre-le » visera cet objet
+    return decision
+
+
+def _decider(texte, actions, ignorees, etat, reveil, echo_possible):
     texte_norm = sans_reveil(_normaliser_question(texte))
     if echo_possible and _echo(texte_norm):
         return Decision("ignore", raison="écho de la voix du COVAS")
@@ -790,7 +832,8 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
     # 2. Commande ou conversation ?
     commande = trouver_action_detail(texte, actions, ignorees)
     cle_sujet, score_sujet, sujet_approche, similarite_sujet = trouver_sujet(texte_norm)
-    question = est_question(texte_norm)
+    # Whisper écrit « ? » quand la voix monte : « la soute est ouverte ? » est une question
+    question = est_question(texte_norm) or texte.rstrip().endswith("?")
 
     def conversation(cle, raison):
         replique = choisir(sujet(cle)["repliques"], etat, memoire=cle)
@@ -802,6 +845,12 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
         if sujet("question_inconnue"):
             return conversation("question_inconnue", "question sans réponse prévue")
         return Decision("rien", raison="question non reconnue")
+
+    regle = _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions, ignorees)
+    if regle:
+        if regle.genre == "commande":
+            return Decision("commande", action=regle.cible, raison=regle.raison)
+        return conversation(regle.cible, regle.raison)
 
     if cle_sujet:
         faible = sujet(cle_sujet).get("faible")
@@ -827,6 +876,9 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
             or (similarite_sujet == commande.score and question)):
         return conversation(sujet_approche, f"question approchée ({similarite_sujet:.0%})")
     if commande.cle:
+        if commande.cle in COMMANDES_RISQUEES and commande.score < SEUIL_RISQUE:
+            return Decision("rien", raison=f"« {commande.mot_cle} » entendu à peu près "
+                                           f"({commande.score:.0%}) : ordre trop risqué pour deviner")
         return Decision("commande", action=commande.cle,
                         raison=f"commande approchée ({commande.score:.0%})")
     if question:
@@ -861,7 +913,7 @@ async def jouer(replique, etat, *, dire, afficher, commander=None, profondeur=0)
     """
     texte, detail = texte_de(replique, etat)
     if replique.get("texte") and texte is None:
-        print(f"[Conversation] Valeur inconnue dans « {replique['texte']} » : réplique sautée")
+        _log.warning(f"Valeur inconnue dans « {replique['texte']} » : réplique sautée")
     elif texte:
         _memoire["paroles"].append((time.monotonic(), _normaliser_question(texte)))
         await afficher(texte, detail)
@@ -903,10 +955,8 @@ def configurer(programme_en_cours=None):
 def appliquer_interne(effet):
     if effet == "initiatives_off":
         _initiatives["actives"] = False
-        print("[Conversation] Silence radio : le COVAS ne parle plus de lui-même.")
     elif effet == "initiatives_on":
         _initiatives["actives"] = True
-        print("[Conversation] Le COVAS peut de nouveau engager la conversation.")
 
 
 def initiatives_actives():
@@ -956,7 +1006,6 @@ async def _lancer(cle, initiative, etat, jouer_initiative):
     if not replique:
         return False
     _initiatives["derniere"] = time.monotonic()
-    print(f"[Conversation] Initiative du COVAS : {cle}")
     await jouer_initiative(replique)
     return True
 
@@ -1008,8 +1057,7 @@ async def surveiller_initiatives(etat, jouer_initiative, occupe):
         try:
             await tour_initiatives(etat, jouer_initiative, occupe)
         except Exception:
-            print("[Conversation] Erreur dans la surveillance des initiatives :")
-            traceback.print_exc()
+            _log.exception("Erreur dans la surveillance des initiatives")
 
 
 # =====================================================================
@@ -1132,37 +1180,3 @@ def ecrire_script(chemin=CHEMIN_SCRIPT):
     with open(chemin, "w", encoding="utf-8") as f:
         f.write("\n".join(entete + corps) + "\n")
     return len(fichiers), faits
-
-
-# =====================================================================
-#  ESSAIS EN LIGNE DE COMMANDE
-# =====================================================================
-def _main(arguments):
-    chemin_barks = os.path.join(DOSSIER_BACKEND, "data", "barks.json")
-    with open(chemin_barks, "r", encoding="utf-8") as f:
-        barks = json.load(f)
-    erreurs = charger(actions=barks)
-    contenu = _contenu
-    if erreurs:
-        print(f"{len(erreurs)} erreur(s) dans conversations.json :")
-        for erreur in erreurs:
-            print("  -", erreur)
-    if "--verifier" in arguments or not arguments:
-        enregistrables = {r["_fichier"] for r in contenu["repliques"] if r.get("_fichier")}
-        print(f"{len(contenu['sujets'])} sujets, {len(contenu['initiatives'])} initiatives, "
-              f"{len(contenu['repliques'])} répliques ({len(enregistrables)} fichiers à enregistrer).")
-    if "--script" in arguments:
-        total, faits = ecrire_script()
-        print(f"Script écrit : {CHEMIN_SCRIPT} ({faits}/{total} enregistrés).")
-    phrases = [a for a in arguments if not a.startswith("--")]
-    for phrase in phrases:
-        decision = decider(phrase, barks, {"mots_reveil", "politesse"}, {})
-        print(f"« {phrase} » -> {decision.type} {decision.action or decision.sujet or ''} "
-              f"({decision.raison})")
-        if decision.replique:
-            print("   COVAS :", texte_de(decision.replique, {})[0])
-    return 1 if erreurs else 0
-
-
-if __name__ == "__main__":
-    sys.exit(_main(sys.argv[1:]))

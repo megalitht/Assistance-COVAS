@@ -95,20 +95,34 @@ class BaseAudio(unittest.TestCase):
 
 class TestReglagesAudio(BaseAudio):
     def test_depart(self):
-        self.assertEqual(reglages.audio(), {"entree": None, "sortie": None, "volume": 100})
+        self.assertEqual(reglages.audio(), {"entree": None, "sortie": None, "volume": 100,
+                                            "sensibilite": 50, "parler": ""})
 
     def test_enregistre_et_relit(self):
         self.choisir(entree="Microphone (USB Audio)", sortie="Casque", volume=35)
         reglages.charger()
-        self.assertEqual(reglages.audio(), {"entree": "Microphone (USB Audio)", "sortie": "Casque", "volume": 35})
+        self.assertEqual(reglages.audio(), {"entree": "Microphone (USB Audio)", "sortie": "Casque", "volume": 35,
+                                            "sensibilite": 50, "parler": ""})
         with open(reglages.CHEMIN, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["audio"]["volume"], 35)
 
     def test_valeurs_invalides(self):
         for volume, attendu in ((140, 100), (-3, 0), (True, 100), ("fort", 100), (float("nan"), 100), (float("inf"), 100)):
             propre = reglages.nettoyer({"audio": {"volume": volume, "entree": 12, "sortie": "x" * 500}})["audio"]
-            self.assertEqual(propre, {"entree": None, "sortie": None, "volume": attendu})
+            self.assertEqual(propre, {"entree": None, "sortie": None, "volume": attendu,
+                                      "sensibilite": 50, "parler": ""})
         self.assertEqual(reglages.nettoyer({"audio": "rien"})["audio"]["volume"], 100)
+
+    def test_ecoute(self):
+        """Sensibilité de la détection de voix (30 à 80 %) et touche « appuyer pour parler »."""
+        for sensibilite, attendu in ((65, 65), (5, 30), (99, 80), ("forte", 50), (True, 50)):
+            self.assertEqual(reglages.nettoyer({"audio": {"sensibilite": sensibilite}})["audio"]["sensibilite"],
+                             attendu)
+        self.assertEqual(reglages.nettoyer({"audio": {"parler": "f12"}})["audio"]["parler"], "f12")
+        self.assertEqual(reglages.nettoyer({"audio": {"parler": "rm -rf"}})["audio"]["parler"], "")
+        self.choisir(sensibilite=70, parler="souris4")
+        reglages.charger()
+        self.assertEqual((reglages.audio()["sensibilite"], reglages.audio()["parler"]), (70, "souris4"))
 
 
 class TestPeripheriques(BaseAudio):

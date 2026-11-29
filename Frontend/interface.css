@@ -100,6 +100,28 @@ body[data-liaison="en-ligne"] .liaison { color: var(--ambre); }
 body[data-liaison="en-ligne"] .liaison i { background: var(--orange); box-shadow: 0 0 0.5rem var(--orange); }
 body[data-liaison="simulation"] .liaison { color: var(--jaune); }
 body[data-liaison="simulation"] .liaison i { background: var(--jaune); }
+/* Écoute du micro : bouton discret à côté de la liaison (clic : rapport de diagnostic) */
+.ecoute {
+    display: flex; align-items: center; gap: 0.4rem; font: inherit; font-size: 0.78rem; color: var(--eteint);
+    background: none; border: 1px solid transparent; padding: 0.1rem 0.35rem; cursor: pointer;
+}
+.ecoute:hover, .ecoute:focus-visible { border-color: var(--eteint); outline: none; }
+.ecoute i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--eteint); }
+.ecoute[data-etat="ecoute"] { color: var(--ambre); }
+.ecoute[data-etat="ecoute"] i { background: var(--ambre); }
+.ecoute[data-etat="parole"] { color: var(--creme); }
+.ecoute[data-etat="parole"] i, .ecoute[data-etat="analyse"] i { background: var(--creme); box-shadow: 0 0 0.5rem var(--creme); }
+.ecoute[data-etat="analyse"] { color: var(--creme); }
+.ecoute[data-etat="erreur"] { color: var(--rouge, #ff4a3d); }
+.ecoute[data-etat="erreur"] i { background: var(--rouge, #ff4a3d); }
+.ecoute[data-etat="pause"] i { background: var(--jaune); }
+/* Dernière phrase captée par le micro */
+.entendu { margin: 0.35rem 0 0; font-size: 0.72rem; color: var(--eteint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entendu span { text-transform: uppercase; letter-spacing: 0.08em; }
+.entendu q { color: var(--ambre); }
+/* Bouton d'action : bref accusé quand la commande part, refus visible quand elle ne part pas */
+[data-action].envoye { box-shadow: 0 0 0 1px var(--creme), 0 0 0.8rem var(--orange); }
+[data-action].refuse { box-shadow: 0 0 0 1px var(--rouge, #ff4a3d); }
 
 .identite { display: flex; flex: 1; gap: 2.4rem; min-width: 0; }
 .identite div { min-width: 0; }
@@ -409,6 +431,68 @@ h3 span { color: var(--creme); text-transform: none; letter-spacing: 0; }
 .etoile[data-classe="K"] { background: #ff9d3c; }
 .etoile[data-classe="M"] { background: #ff6034; }
 .plein { color: var(--jaune); font-size: 0.74rem; }
+/* Étoile récupérable (KGBFOAM) : une goutte de carburant */
+.icone-plein { flex: none; width: 0.85rem; height: 0.85rem; fill: var(--jaune); align-self: center; filter: drop-shadow(0 0 3px rgba(255, 210, 63, 0.45)); }
+.progression-route { margin: 0.6rem 0 0.5rem; }
+.progression-route .sous-titre { display: flex; justify-content: space-between; gap: 0.6rem; margin: 0 0 0.25rem; }
+.progression-route .sous-titre span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progression-route .sous-titre b { font-weight: 400; color: var(--creme); }
+.progression-route .discret { margin: 0.25rem 0 0; color: var(--marron-3); font-size: 0.8rem; }
+.progression-route[data-etat="arrivee"] .jauge i { background: var(--jaune); }
+/* Données externes : fiche EDSM, route Spansh, profil Inara */
+.petit { padding: 0.1rem 0.5rem; font: inherit; font-size: 0.76rem; letter-spacing: 0.04em; text-transform: none; color: var(--creme); background: var(--accent-doux); border: 1px solid var(--trait); cursor: pointer; }
+.petit:hover { background: var(--accent); color: var(--noir); }
+.fiche-edsm h3, .ligne-spansh { display: flex; align-items: center; gap: 0.6rem; }
+.fiche-edsm .sous-titre { margin: 0.2rem 0 0; }
+.ligne-spansh { margin: 0.1rem 0 0.4rem; flex-wrap: wrap; }
+.ligne-spansh b { color: var(--creme); font-weight: 400; }
+.ligne-inara a { color: var(--ambre); }
+.fenetre-info { width: min(52rem, 94vw); max-height: 88vh; padding: 1.2rem 1.4rem 1.3rem; color: var(--ambre); background: var(--fond); border: 1px solid var(--trait); border-left: 3px solid var(--accent); font-family: var(--police); overflow: auto; }
+.fenetre-info::backdrop { background: rgba(7, 4, 3, 0.8); }
+.fenetre-info h2 { margin: 0; font-size: 1.15rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
+.fenetre-info h2 small { letter-spacing: 0.05em; text-transform: none; color: var(--creme); }
+.fenetre-info h3 { margin: 0.9rem 0 0.3rem; font-size: 0.85rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
+.fenetre-info .boutons-tete { display: flex; gap: 0.5rem; }
+.fenetre-info .liste { max-height: 40vh; }
+.stations-edsm li { display: block; padding: 0.3rem 0.2rem; }
+.stations-edsm .tete { display: flex; gap: 0.5rem; align-items: baseline; }
+.stations-edsm .tete .nom { flex: 1; }
+.stations-edsm .plateforme { width: 1.4rem; text-align: center; font-weight: 600; color: var(--noir); background: var(--ambre); }
+.stations-edsm .pastilles { margin-top: 0.2rem; }
+.form-spansh { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; }
+.form-spansh label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; }
+.form-spansh :is(input, select, button) { min-height: 2.4rem; padding: 0 0.6rem; font: inherit; color: var(--creme); background: var(--noir); border: 1px solid var(--trait); }
+.form-spansh #spansh-destination { min-width: 16rem; }
+.form-spansh #spansh-efficacite { width: 5rem; }
+.form-spansh button { cursor: pointer; background: var(--accent); color: var(--noir); }
+.etapes-spansh li { align-items: center; }
+
+/* Commerce : profit en vert pâle, perte en rouge */
+[data-signe="positif"] { color: #b9e07a !important; }
+[data-signe="negatif"] { color: var(--rouge) !important; }
+[data-contenu="soute"] > .jauge { margin: 0.2rem 0 0.3rem; }
+/* Minage : un astéroïde par ligne, ses minerais en pastilles ; ceux à miner en évidence */
+.prospections li { display: block; padding: 0.35rem 0.2rem; }
+.prospections .tete { display: flex; gap: 0.5rem; align-items: baseline; }
+.prospections .tete .nom { flex: 1; }
+.prospections .pastilles { margin-top: 0.25rem; }
+.prospections li.a-miner { background: var(--accent-doux); box-shadow: inset 3px 0 #b9e07a; padding-left: 0.5rem; }
+.prospections .pastilles li { display: inline-block; padding: 0.05rem 0.45rem; }
+.prospections .pastilles li.interessant { color: var(--noir); background: #b9e07a; border-color: #b9e07a; font-weight: 600; }
+/* Matériaux : une barre par matériau, orange au seuil « presque plein », rouge quand il est plein */
+.liste.materiaux { max-height: 15rem; display: block; }
+.liste.materiaux h3 { margin: 0.5rem 0 0.2rem; font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); }
+.ligne-materiau { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) 4.2rem 4.6rem; gap: 0.4rem; align-items: center; padding: 0.12rem 0; font-size: 0.88rem; }
+.ligne-materiau .grade { color: var(--marron-3); font-size: 0.75rem; }
+.ligne-materiau .nom { color: var(--creme); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne-materiau .mini-jauge { height: 0.3rem; background: var(--marron-2); }
+.ligne-materiau .mini-jauge i { display: block; height: 100%; background: var(--ambre); }
+.ligne-materiau .valeur { text-align: right; color: var(--ambre); white-space: nowrap; }
+.ligne-materiau[data-etat="presque"] .mini-jauge i { background: var(--orange); }
+.ligne-materiau[data-etat="presque"] .valeur { color: var(--orange); }
+.ligne-materiau[data-etat="plein"] .mini-jauge i { background: var(--rouge); }
+.ligne-materiau[data-etat="plein"] .valeur, .ligne-materiau[data-etat="plein"] .nom { color: var(--rouge); }
+.prospections .noyau { color: var(--noir); background: var(--jaune); padding: 0 0.4rem; font-size: 0.78rem; font-weight: 600; }
 
 .onglets, .filtres { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .onglets button, .filtres button { padding: 0.2rem 0.65rem; font-size: 0.82rem; color: var(--ambre); }
@@ -607,6 +691,16 @@ body[data-mode="combat"] .holo-legende span { color: #9c4a36; }
 .jauge i { display: block; height: 100%; width: 0; background: var(--orange); box-shadow: 0 0 0.6rem var(--lueur); transition: width 0.5s; }
 .jauge[data-etat="attention"] i { background: var(--jaune); }
 .jauge[data-etat="critique"] i { background: var(--rouge); }
+/* Carburant : ambre au repos, orange sous le seuil bas, rouge clignotant sous le seuil critique */
+[data-bloc="carburant"] .jauge i { background: var(--ambre); box-shadow: 0 0 0.6rem rgba(255, 177, 99, 0.45); }
+[data-bloc="carburant"][data-etat="attention"] .jauge i { background: var(--orange); box-shadow: 0 0 0.8rem var(--lueur); }
+[data-bloc="carburant"][data-etat="attention"] b { color: var(--orange); }
+[data-bloc="carburant"][data-etat="alarme"] .jauge i { background: var(--rouge); box-shadow: 0 0 0.8rem rgba(255, 58, 28, 0.7); animation: clignote 0.8s steps(2) infinite; }
+[data-bloc="carburant"][data-etat="alarme"] b { color: var(--rouge); animation: clignote 0.8s steps(2) infinite; }
+/* Sous le titre de la jauge (et non sous la barre) : les barres restent alignées */
+.jauge-note { display: block; font-size: 0.78rem; letter-spacing: 0; text-transform: none; color: var(--ambre); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jauge-note:empty { display: none; }
+.jauge-note[data-alerte="oui"] { color: var(--rouge); }
 .bouclier .jauge i { background: var(--glace); box-shadow: 0 0 0.6rem rgba(159, 220, 255, 0.5); }
 #cible-fiche .jauge-bloc { margin: 0.2rem 0; }
 
@@ -771,6 +865,7 @@ body[data-mode="combat"] .pips .pip.demi { background: linear-gradient(90deg, va
 .son-volume { display: grid; grid-template-columns: minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.7rem; }
 .son-volume input { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .son-volume b { font-size: 1.05rem; font-weight: 400; color: var(--creme); text-align: right; }
+.son-aide { font-size: 0.72rem; color: var(--eteint); }
 .son-vumetre { --niveau: 0; height: 0.8rem; overflow: hidden; background: repeating-linear-gradient(90deg, var(--marron-2) 0 0.45rem, transparent 0.45rem 0.6rem); }
 .son-vumetre i { display: block; width: 100%; height: 100%; transform-origin: left; transform: scaleX(var(--niveau)); background: repeating-linear-gradient(90deg, var(--eteint) 0 0.45rem, transparent 0.45rem 0.6rem); }
 .son-vumetre[data-etat="bon"] i { background: repeating-linear-gradient(90deg, var(--glace) 0 0.45rem, transparent 0.45rem 0.6rem); }
@@ -963,6 +1058,9 @@ body.secoue .vue-combat { animation: secousse 0.3s; }
     .hologramme .bouclier-anneau.effondrement { animation: effondrement-anneau 1.3s ease-out !important; }
     .hologramme.touche .impact circle { animation: onde 0.9s ease-out !important; }
     .hologramme.touche .impact circle + circle { animation-delay: 0.18s !important; }
+    /* Réservoir sous le seuil critique : c'est une alerte, elle clignote toujours */
+    [data-bloc="carburant"][data-etat="alarme"] .jauge i,
+    [data-bloc="carburant"][data-etat="alarme"] b { animation: clignote 0.8s steps(2) infinite !important; }
     /* Écran d'accueil de l'application : l'allumage du COVAS est le moment fort, il joue toujours */
     .anneau-tirets { animation: accueil-rotation 24s linear infinite !important; }
     .accueil[data-etat="activation"] .anneau-tirets { animation-duration: 2.4s !important; }
@@ -991,6 +1089,8 @@ body.secoue .vue-combat { animation: secousse 0.3s; }
     .jauges { grid-template-columns: 1fr 1fr; }
     .voyants { grid-template-columns: repeat(3, 1fr); }
     .defile { max-height: 16rem; }
+    /* Une seule colonne de hauteur libre : un panneau « grandit » prend la hauteur de son contenu */
+    .colonne > .panneau.grandit { flex: none; }
     .actions.remplit { grid-auto-rows: auto; }
     .fenetre-reglages { width: 100vw; height: 100vh; }
     .reglages-tete { flex-wrap: wrap; }

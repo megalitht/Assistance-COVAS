@@ -1,5 +1,6 @@
 /* =====================================================================
-   COVAS — Réglages > Son : sortie (casque, haut-parleurs), volume, micro.
+   COVAS — Réglages > Son : sortie (casque, haut-parleurs), volume, micro, détection de la voix,
+   touche « appuyer pour parler ».
    Le choix est enregistré avec les autres réglages (module/interface/reglages.py) et s'applique
    dès la prochaine réplique ou la prochaine écoute. Les listes de périphériques et les
    essais passent par l'application (window.pywebview.api.audio_*).
@@ -58,6 +59,11 @@ window.COVAS_SON = (() => {
         $('son-volume').value = r.volume;
         $('son-volume').style.setProperty('--v', r.volume / 100);
         $('son-volume-valeur').textContent = `${r.volume} %`;
+        const sensibilite = r.sensibilite ?? 50;
+        $('son-sensibilite').value = sensibilite;
+        $('son-sensibilite').style.setProperty('--v', (sensibilite - 30) / 50);
+        $('son-sensibilite-valeur').textContent = `${sensibilite} %`;
+        if (document.activeElement !== $('son-parler')) $('son-parler').value = r.parler || '';
         for (const id of ['son-sortie', 'son-entree', 'son-tester-sortie', 'son-tester-micro', 'son-actualiser']) $(id).disabled = !dispo;
         if (!dispo) {
             note('son-note-sortie', 'Le choix des périphériques se fait dans l\'application COVAS.', 'attention');
@@ -201,6 +207,13 @@ window.COVAS_SON = (() => {
             $('son-volume-valeur').textContent = `${v} %`;
             changer('volume', v);
         };
+        $('son-sensibilite').oninput = e => {
+            const v = Number(e.target.value);
+            e.target.style.setProperty('--v', (v - 30) / 50);
+            $('son-sensibilite-valeur').textContent = `${v} %`;
+            changer('sensibilite', v);
+        };
+        $('son-parler').onchange = e => changer('parler', e.target.value);
         $('son-tester-sortie').onclick = testerSortie;
         $('son-tester-micro').onclick = () => (testMicro ? arreterMicro('Test arrêté. Le COVAS écoute de nouveau.') : demarrerMicro());
         $('son-actualiser').onclick = charger;

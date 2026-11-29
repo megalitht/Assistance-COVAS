@@ -1,0 +1,136 @@
+COVAS — ASSISTANT DE BORD POUR ELITE DANGEROUS
+===============================================
+
+Le COVAS écoute ta voix, répond avec des répliques enregistrées et appuie sur les
+touches du jeu à ta place (train, soute, FSD, énergie, apontage...). Il lit aussi
+les journaux du jeu pour t'alerter (carburant, avaries, scans...).
+
+
+QUELLE VERSION PRENDRE ?
+------------------------
+Il existe trois installateurs. Prends celui qui correspond à ta carte graphique :
+
+  « Installer COVAS RTX.exe »      carte NVIDIA RTX (2060, 3070, 4070...).
+                                   Le modèle vocal le plus juste. Environ 3 Go.
+  « Installer COVAS GTX.exe »      carte plus ancienne (GTX 970, 1060, 1660...),
+                                   carte AMD ou Intel. Modèle vocal plus léger,
+                                   rapide même sans grosse carte. Environ 1,6 Go.
+  « Installer COVAS Alertes.exe »  sans reconnaissance vocale : le COVAS ne t'écoute
+                                   pas, mais annonce les alertes, affiche l'interface,
+                                   et ses boutons marchent. Tu peux aussi lui écrire.
+                                   Environ 100 Mo.
+
+Tu peux changer d'avis : lance simplement un autre installateur, il remplace le
+précédent (tes réglages restent).
+
+Au premier démarrage, le COVAS mesure lui-même la vitesse de ton PC et choisit le
+bon réglage (quelques secondes de plus, une seule fois).
+Bon à savoir : une GTX 900 (970, 980...) est trop ancienne pour le modèle vocal, qui
+tourne alors sur le processeur (un peu plus lent, ça reste utilisable).
+
+
+CE QU'IL FAUT
+-------------
+- Windows 10 ou 11 (64 bits).
+- Elite Dangerous.
+- Un micro (celui du casque suffit), sauf pour la version Alertes.
+
+Rien d'autre à installer : tout est dans l'installateur.
+
+
+INSTALLATION
+------------
+1. Double-clique sur l'installateur choisi.
+2. Windows peut afficher « Windows a protégé votre ordinateur » : le programme n'est
+   pas signé, c'est normal. Clique sur « Informations complémentaires », puis
+   « Exécuter quand même ».
+3. Suis les étapes. L'installateur affiche ta carte graphique et un conseil si une
+   autre version te conviendrait mieux. Pas besoin d'être administrateur.
+4. Un raccourci « COVAS » est créé dans le menu Démarrer (et sur le Bureau si tu
+   as laissé la case cochée).
+
+
+PREMIER LANCEMENT
+-----------------
+1. Lance COVAS (raccourci du Bureau ou du menu Démarrer).
+2. Windows peut à nouveau afficher l'avertissement : même réponse qu'à l'installation.
+3. La fenêtre s'ouvre en plein écran (sur ton deuxième écran si tu en as un).
+   F11 : quitter ou retrouver le plein écran.
+4. Clique sur le bouton au centre : le COVAS démarre (la première fois, ça peut prendre
+   une minute).
+5. Réglages (roue dentée) > Son : choisis ton micro et ta sortie audio.
+
+Important : le COVAS ajoute des touches « virtuelles » (F13 à F24, absentes de ton
+clavier) dans ton fichier de commandes du jeu, pour les commandes qui n'ont pas de
+touche. Une sauvegarde de ton fichier est faite avant (fichier « .bak », à côté).
+Relance le jeu après le premier démarrage du COVAS pour qu'il les prenne en compte.
+Dans le jeu, le profil de commandes doit être ton profil personnalisé (« Custom »).
+
+Ne lance PAS le jeu « en tant qu'administrateur » : Windows bloquerait alors les
+touches du COVAS (boutons comme ordres vocaux). Le COVAS te prévient si c'est le cas.
+
+
+PARLER AU COVAS
+---------------
+Dis « Covas » suivi de ta demande. Tu n'as pas besoin de phrases exactes : le COVAS
+reconnaît les mots importants et leur sens. Par exemple, tout ceci sort le train :
+    « Covas, sors le train »          « Covas, descends les roues »
+    « Covas, déploie les pattes »     « Covas, baisse le train d'atterrissage »
+Et pour l'heure :
+    « Covas, quelle heure est-il ? »  « Covas, il est quelle heure ? »
+    « Covas, donne-moi l'heure »      « Covas, tu peux me donner l'heure ? »
+Il se souvient de ce dont tu viens de parler : après « Covas, allume les phares »,
+« Covas, éteins-les » éteint les phares.
+
+D'autres exemples : « Covas, active le FSD », « Covas, énergie aux moteurs »,
+« Covas, arrête le moteur », « Covas, rapport d'avarie », « Covas, on est où ? »,
+« Covas, il reste combien de carburant ? ».
+Ou dis seulement « Covas » : il te répond et attend ta demande quelques secondes.
+Tu peux aussi lui écrire, en bas du panneau « Communications ».
+
+Tu parles sur Discord en jouant ? Dans Réglages > Son, choisis « Parler au COVAS :
+en maintenant une touche » (F12, bouton 4 de la souris...). Le COVAS n'écoute alors
+QUE pendant que tu tiens la touche, et tu n'as plus besoin de dire « Covas ».
+
+En haut à gauche de l'interface, « Micro : écoute » montre que le COVAS t'entend.
+Sous « Communications », la ligne « Entendu » montre la dernière phrase qu'il a
+captée : si elle ne ressemble pas à ce que tu as dit, voir plus bas.
+
+
+SI ÇA NE MARCHE PAS
+-------------------
+- Le COVAS ne m'entend pas, ou mal :
+    - Réglages > Son : vérifie que c'est le bon micro (bouton « Tester le micro »).
+    - Regarde la ligne « Entendu » : rien ne s'affiche quand tu parles ? Baisse
+      « Détection de la voix » vers la gauche. Il entend le jeu ou les bruits ?
+      Monte-la vers la droite.
+    - L'onglet Studio des réglages met l'écoute en pause : ferme-le.
+- Les boutons ne font rien :
+    - En haut à gauche, il doit être écrit « En ligne ». Sinon, la liaison avec le
+      COVAS est coupée (le journal de bord le dit à chaque clic).
+    - Le jeu doit être lancé normalement (pas en administrateur), et au premier plan.
+    - Relance le jeu après le premier démarrage du COVAS (voir « Important » plus haut).
+- Le COVAS met du temps à répondre : passe la souris sur « Micro : écoute », le temps
+  de réponse moyen s'affiche. Plus d'une seconde et demie ? Essaie la version GTX, ou
+  la touche « appuyer pour parler » (le COVAS ne traite plus tes conversations Discord).
+- Pour tout problème : clique sur « Micro : écoute » en haut à gauche. Le RAPPORT DE
+  DIAGNOSTIC s'ouvre (diagnostic.txt) : envoie-le à la personne qui t'a donné le
+  COVAS, avec le fichier covas.log qui est dans le même dossier. Pour trouver ce
+  dossier, tape dans la barre d'adresse de l'Explorateur :
+      %LOCALAPPDATA%\Programs\COVAS\Backend\data
+
+
+TÉLÉPHONE EN SECOND ÉCRAN (facultatif)
+--------------------------------------
+Le fichier config.toml (dans le même dossier que covas.log, créé au premier
+démarrage) se modifie avec le Bloc-notes : section [second_ecran]. Le téléphone doit
+être sur le même Wi-Fi, et Windows peut demander d'autoriser le COVAS dans le pare-feu.
+
+
+DÉSINSTALLER
+------------
+Paramètres de Windows > Applications > COVAS > Désinstaller. Le dossier du COVAS est
+entièrement supprimé (réglages et journaux compris). Tes réglages de jeu ne sont pas
+touchés, à part les touches virtuelles ajoutées (ta sauvegarde « .bak » est dans le
+dossier des commandes du jeu :
+%LOCALAPPDATA%\Frontier Developments\Elite Dangerous\Options\Bindings).

@@ -15,3 +15,17 @@ Backend/tests/_script_essai.md
 Backend/data/covas.log
 Backend/data/fenetre/
 Backend/data/studio.log
+
+# Réglages et données personnels (PIN, clé Inara, historique de jeu)
+Backend/data/config.toml
+Backend/data/config.toml.tmp
+Backend/data/suivi/
+
+# Application à partager (distribution/construire_application.py)
+Application/
+.construction/
+
+# Propre à chaque PC : réglage du modèle vocal mesuré, rapport de diagnostic, version installée
+Backend/data/voix_reglage.json
+Backend/data/diagnostic.txt
+Backend/data/edition.json
