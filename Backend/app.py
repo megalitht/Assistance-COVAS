@@ -212,7 +212,9 @@ class Api:
         """Clic sur l'état du micro : ouvre data/diagnostic.txt (à envoyer quand quelque chose cloche)."""
         try:
             from module import diagnostic
-            if not os.path.exists(diagnostic.CHEMIN):
+            if diagnostic._infos:               # COVAS activé : rapport à jour à la seconde près
+                diagnostic.ecrire()
+            elif not os.path.exists(diagnostic.CHEMIN):  # sinon, on garde celui de la dernière session
                 diagnostic.noter("Version", note="COVAS pas encore activé")
                 diagnostic.ecrire()
             os.startfile(diagnostic.CHEMIN)
