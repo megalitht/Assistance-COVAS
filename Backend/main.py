@@ -2,7 +2,13 @@
 main.py — Cœur du COVAS : modèle vocal, écoute du micro, commandes et répliques.
 
 Lancé par l'application (app.py) au clic sur le bouton central : rien de lourd n'est chargé
-à l'import. Les problèmes sont écrits dans data/covas.log (voir app.py).
+à l'import. Les problèmes sont écrits dans data/covas.log (voir app.py), et un rapport lisible
+dans data/diagnostic.txt (module/diagnostic.py).
+
+Écoute : le micro reste ouvert en permanence (module/son/capture.py) ; chaque phrase est transcrite
+par Whisper (module/son/whisper.py, réglage choisi selon la carte graphique), puis comprise
+(module/dialogue/conversation.py et jetons.py). Ce qui a été entendu s'affiche dans l'interface.
+Édition « alertes » (module/edition.py) : ni micro ni modèle vocal, le reste fonctionne.
 """
 import asyncio
 import json
@@ -10,25 +16,23 @@ import logging
 import os
 import time
 
-import numpy as np
-import speech_recognition as sr
-
 from module.pilotage.actions import executer_commande, surveiller_reactions, programme_en_cours
 from module.dialogue.cerveau import obtenir_chemin_audio
-from module.son import audio
+from module.pilotage import macros
 from module.pilotage import touches
 from module.jeu import lecteur_logs as logs
 from module.jeu.lecteur_logs import DOSSIER_ED, surveiller_logs, surveiller_status_json, surveiller_fichiers_auxiliaires
 from module.son.voix import generer_et_jouer_voix
 from module.son import sons
 from module.son import whisper
-from module.dialogue import conversation
+from module.dialogue import conversation, jetons
 from module.son import ecoute as pause_ecoute
-from module import config
+from module import config, diagnostic, edition
 from module.interface import reglages
 from module.interface import serveur_ws
 from module.interface.serveur_ws import demarrer_serveur_web
-from module.dialogue.comprehension import contient_reveil, est_reveil_seul, vocabulaire_pour_whisper
+from module.dialogue.comprehension import contient_reveil, est_reveil_seul, normaliser, vocabulaire_pour_whisper
+from module.son import capture
 
 _log = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ DOSSIER_BACKEND = os.path.dirname(os.path.abspath(__file__))
 
 # Clés de barks.json qui ne sont pas des commandes
 CLES_IGNOREES = {"mots_reveil", "politesse"}
+ATTENTE_APRES_REVEIL = 7      # s : après « Covas » seul, la phrase suivante est un ordre (sans « Covas »)
+PHRASE_PERIMEE = 15           # s : une phrase restée en attente plus longtemps est abandonnée
 
 
 # Formules de politesse : on les repère, puis on les retire de la phrase pour qu'elles
@@ -62,8 +68,7 @@ barks = {}
 MOTS_REVEIL = []
 PROMPT_WHISPER = ""
 modele_vocal = None
-reconnaisseur = None
-micro_calibre = None            # micro sur lequel le seuil d'écoute a été calibré
+ecoute = None                   # capture.Ecoute : None dans l'édition « alertes »
 
 
 def _signaler(progression, texte, etat="etape"):
@@ -76,12 +81,14 @@ def _signaler(progression, texte, etat="etape"):
 
 
 def initialiser(progression=None):
-    """Charge les répliques, le modèle vocal et calibre le micro.
+    """Charge les répliques, le modèle vocal et prépare l'écoute du micro.
     `progression(texte, etat)` : rappel facultatif pour l'écran d'accueil."""
-    global barks, MOTS_REVEIL, PROMPT_WHISPER, modele_vocal, reconnaisseur, micro_calibre
+    global barks, MOTS_REVEIL, PROMPT_WHISPER, modele_vocal, ecoute
 
     # --- CONFIGURATION (data/config.toml, modifiable à la main) ---
     config.preparer()
+    infos = edition.infos()
+    diagnostic.noter("Version", edition=infos["nom"], reconnaissance_vocale="oui" if infos["voix"] else "non")
 
     # --- CHARGEMENT DES RÉPLIQUES ET PARAMÈTRES (BARKS) ---
     _signaler(progression, "Indexation des répliques")
@@ -90,78 +97,39 @@ def initialiser(progression=None):
         barks = json.load(fichier)
     reglages.lier_commandes(barks)      # modes d'énergie créés dans l'interface
 
-    # Conversations RP (data/conversations.json) : vérifiées au démarrage
+    # Conversations RP (data/conversations.json) et compréhension par jetons : vérifiées au démarrage
     _signaler(progression, "Chargement des conversations")
     try:
         for erreur in conversation.charger(actions=barks):
             _log.warning(f"conversations.json : {erreur}")
     except (OSError, ValueError) as erreur:
         _log.warning(f"conversations.json illisible : {erreur}")
+    try:
+        for erreur in jetons.charger(actions=barks, sujets=conversation._charge()["sujets"]):
+            _log.warning(f"jetons.json : {erreur}")
+    except (OSError, ValueError) as erreur:
+        _log.warning(f"jetons.json illisible : {erreur}")
 
     MOTS_REVEIL = barks["mots_reveil"]["mots_cles"]
 
+    if not edition.reconnaissance_vocale():
+        _signaler(progression, "Version alertes : pas de reconnaissance vocale")
+        return
+
     # --- RECONNAISSANCE VOCALE (WHISPER) ---
     modele_vocal = whisper.charger(lambda texte: _signaler(progression, texte))
+    choix = modele_vocal.choix
+    diagnostic.noter("Modèle vocal", reglage=choix.resume(), raison=choix.raison,
+                     essai_de_vitesse=f"{modele_vocal.essai:.2f} s",
+                     essais_rejetes="; ".join(choix.secours) or "aucun")
+    if choix.device == "cpu":
+        _signaler(progression, f"Reconnaissance vocale sur le processeur ({choix.raison})", "attention")
     PROMPT_WHISPER = vocabulaire_pour_whisper(barks)
 
-    # Le micro est calibré UNE fois au démarrage (puis le seuil s'adapte tout seul) :
-    # recalibrer avant chaque phrase mangeait le début de la commande.
-    _signaler(progression, "Calibrage du micro — silence, s'il vous plaît")
-    reconnaisseur = sr.Recognizer()
-    reconnaisseur.dynamic_energy_threshold = True
-    reconnaisseur.pause_threshold = 0.7         # silence (s) qui marque la fin de la phrase
-    reconnaisseur.non_speaking_duration = 0.4
-    micro_calibre = audio.entree()
-    with sr.Microphone(device_index=audio.index_micro()) as source:
-        reconnaisseur.adjust_for_ambient_noise(source, duration=1.0)
-
-
-def ecouter():
-    """Écoute le micro choisi dans Réglages > Son. S'il ne s'ouvre pas, celui de Windows prend
-    le relais quelques secondes : un micro débranché ne doit pas arrêter le COVAS."""
-    global micro_calibre
-    choisi = audio.entree()
-    try:
-        with sr.Microphone(device_index=audio.index_micro()) as source:
-            if choisi != micro_calibre:             # autre micro : autre niveau de bruit de fond
-                reconnaisseur.adjust_for_ambient_noise(source, duration=0.6)
-                micro_calibre = choisi
-            return transcrire(source)
-    except (OSError, AssertionError, AttributeError) as erreur:
-        _log.warning(f"Micro inaccessible : {erreur}")
-        audio.micro_en_echec()
-        time.sleep(1)
-        return ""
-
-
-def transcrire(source):
-    """Capte une phrase et la transcrit localement avec Whisper"""
-    try:
-        prise = reconnaisseur.listen(source, timeout=3, phrase_time_limit=7)
-        # Directement en mémoire, au format attendu par Whisper (16 kHz, mono, float32)
-        brut = prise.get_raw_data(convert_rate=16000, convert_width=2)
-        echantillons = np.frombuffer(brut, dtype=np.int16).astype(np.float32) / 32768.0
-
-        segments, info = modele_vocal.transcribe(
-            echantillons,
-            language="fr",
-            beam_size=5,
-            temperature=0.0,
-            initial_prompt=PROMPT_WHISPER,
-            condition_on_previous_text=False,
-            without_timestamps=True,
-            no_speech_threshold=0.6,
-            # Ne transcrit que les passages où quelqu'un parle vraiment : évite que
-            # Whisper « invente » une phrase (voire une commande) sur un bruit.
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 300},
-        )
-        return "".join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
-    except sr.WaitTimeoutError:
-        pass
-    except Exception as e:
-        _log.warning(f"Erreur lors de la capture : {e}")
-    return ""
+    # --- ÉCOUTE DU MICRO (en continu, découpée en phrases) ---
+    _signaler(progression, "Ouverture du micro")
+    ecoute = capture.Ecoute()
+    ecoute.demarrer()
 
 
 class CovasBackend:
@@ -172,6 +140,7 @@ class CovasBackend:
         # Le COVAS parle-t-il ? (sa voix peut revenir dans le micro par les haut-parleurs)
         self.parole = {"en_cours": False, "fin": 0.0}
         self.phrases_en_cours = 0       # phrases du commandant en cours de traitement
+        self.etat_ecoute = None
 
     async def tache_lecture_audio(self):
         while True:
@@ -214,7 +183,8 @@ class CovasBackend:
     async def traiter_phrase(self, texte, reveil=True, debut_ecoute=None):
         """Phrase du commandant (micro ou interface) : commande, conversation, ou rien.
         reveil=False : phrase dite sans « Covas », acceptée seulement si le COVAS attend
-        une réponse. debut_ecoute : instant où le micro a commencé à écouter."""
+        une réponse. debut_ecoute : instant où la phrase a commencé (écho de la voix du COVAS).
+        Renvoie la décision (pour le diagnostic)."""
         self.phrases_en_cours += 1
         try:
             texte_min, poli = separer_politesse(texte.lower())
@@ -222,22 +192,26 @@ class CovasBackend:
             decision = conversation.decider(texte_min, barks, CLES_IGNOREES, logs.ETAT,
                                             reveil=reveil, echo_possible=echo)
             if decision.type == "ignore":
-                return
+                return decision
 
             if decision.type == "conversation":
                 await logs.dialogue("CMDR", texte.strip())
                 await self.jouer_replique(decision.replique)
-                return
+                return decision
 
             if decision.type == "commande":
+                await logs.dialogue("CMDR", texte.strip(), _libelle_commande(decision.action))
                 await self.action_queue.put((decision.action, texte_min, poli))
-                # On attend la fin de la commande et de la réponse avant de réécouter le micro
+                # On attend la fin de la commande et de la réponse avant de passer à la phrase suivante
                 await self.action_queue.join()
                 await self.tts_queue.join()
-                return
+                return decision
 
+            # Rien de reconnu : on le montre, pour que le commandant sache ce que le COVAS a entendu
+            await logs.dialogue("CMDR", texte.strip(), "pas compris — " + (decision.raison or "aucun ordre reconnu"))
             if poli:
                 await self.dire("commande_incomprise")
+            return decision
         finally:
             self.phrases_en_cours -= 1
 
@@ -263,12 +237,18 @@ class CovasBackend:
         while True:
             commande = await self.action_queue.get()
             action, texte, poli = commande if isinstance(commande, tuple) else (commande, "", False)
+            bouton = not isinstance(commande, tuple)
             if "|" in action:          # bouton de l'interface : "chasseur|rappel"
                 action, texte = action.split("|", 1)
             try:
                 await executer_commande(action, texte, self.dire, poli)
-            except Exception:
+                if bouton:
+                    diagnostic.bouton(action, "exécuté")
+            except Exception as erreur:
                 _log.exception(f"Erreur pendant « {action} »")
+                if bouton:
+                    diagnostic.bouton(action, f"erreur : {erreur}")
+                await logs.annoncer(f"Commande « {action} » interrompue par une erreur ({erreur})", "attention")
             finally:
                 self.action_queue.task_done()
 
@@ -289,7 +269,7 @@ class CovasBackend:
     async def verifier_systemes(self, serveur_web):
         """Contrôle de démarrage. Si tout est bon, le COVAS annonce « systèmes opérationnels » ;
         sinon il affiche ce qui ne va pas, sans rien dire."""
-        await asyncio.sleep(1.5)          # laisse le serveur web ouvrir son port
+        await asyncio.sleep(1.5)          # laisse le serveur web ouvrir son port, et le micro s'ouvrir
         problemes = []
         if serveur_web.done():
             problemes.append("serveur de l'interface arrêté (port déjà utilisé ?)")
@@ -297,11 +277,17 @@ class CovasBackend:
             problemes.append(f"dossier des journaux du jeu introuvable ({DOSSIER_ED})")
         if not touches.ETAT["fichier"]:
             problemes.append("fichier de touches du jeu (.binds) introuvable")
-        try:
-            if not sr.Microphone.list_microphone_names():
-                problemes.append("aucun micro détecté")
-        except Exception as erreur:
-            problemes.append(f"micro inaccessible ({erreur})")
+        if ecoute is not None and ecoute.etat == "erreur":
+            problemes.append(f"micro inaccessible ({ecoute.erreur})")
+        if await asyncio.to_thread(macros.jeu_administrateur):
+            problemes.append("Elite Dangerous est lancé en administrateur : Windows bloque les touches "
+                             "du COVAS. Relance le jeu normalement (ou le COVAS en administrateur).")
+        diagnostic.noter("Jeu", journaux=f"{DOSSIER_ED} ({'trouvé' if os.path.isdir(DOSSIER_ED) else 'INTROUVABLE'})",
+                         touches=touches.ETAT["fichier"] or "INTROUVABLES")
+        if ecoute is not None:
+            son = reglages.audio()
+            diagnostic.noter("Micro", nom=ecoute.micro or "?", taux=f"{ecoute.taux} Hz", etat=ecoute.etat,
+                             sensibilite=f"{son['sensibilite']} %", appuyer_pour_parler=son["parler"] or "non")
 
         reseau = serveur_ws.infos_second_ecran()
         if reseau["actif"] and not serveur_web.done():
@@ -312,11 +298,94 @@ class CovasBackend:
             for probleme in problemes:
                 _log.warning(f"Démarrage : {probleme}")
                 _signaler(self.progression, probleme, "attention")
+                await logs.annoncer(probleme, "attention")
+            diagnostic.noter("Démarrage", problemes=" | ".join(problemes))
             _signaler(self.progression, "Systèmes dégradés — COVAS en ligne", "pret")
             return
+        diagnostic.noter("Démarrage", problemes="aucun")
         _signaler(self.progression, "Système COVAS opérationnel", "pret")
         await self.dire("système_vocal_opérationnel")
         await self.tts_queue.join()
+
+    async def signaler_ecoute(self, etat, **details):
+        """État de l'écoute affiché dans l'interface (micro, phrase en cours d'analyse...)."""
+        if etat == self.etat_ecoute and not details:
+            return
+        self.etat_ecoute = etat
+        message = {"type": "ecoute", "etat": etat, "edition": edition.nom()}
+        if ecoute is not None:
+            message["micro"] = ecoute.micro
+        if modele_vocal is not None:
+            message["modele"] = modele_vocal.choix.resume()
+            latence = modele_vocal.latence_moyenne()
+            if latence is not None:
+                message["latence"] = round(latence, 2)
+        message.update(details)
+        serveur_ws.retenir_ecoute(message)
+        await serveur_ws.envoyer_donnees_web(message)
+
+    async def surveiller_etat_ecoute(self):
+        """L'interface voit si le micro écoute, est en pause ou en panne (vérifié 2 fois par seconde)."""
+        while True:
+            if ecoute is None:
+                await self.signaler_ecoute("alertes")
+                return
+            await self.signaler_ecoute("pause" if pause_ecoute.PAUSE.is_set() else
+                                       "erreur" if ecoute.etat == "erreur" else
+                                       "parole" if ecoute.decoupeur and ecoute.decoupeur.en_phrase else "ecoute")
+            await asyncio.sleep(0.5)
+
+    async def boucle_ecoute(self):
+        """Phrases du micro -> Whisper -> commande ou conversation."""
+        if ecoute is None:                       # édition « alertes »
+            await asyncio.Future()
+        attente_ordre = 0.0                      # « Covas » seul : l'ordre suivant jusqu'à cet instant
+        while True:
+            phrase = await asyncio.to_thread(ecoute.phrase, 0.5)
+            if phrase is None or pause_ecoute.PAUSE.is_set():
+                continue
+            attente = time.monotonic() - phrase.fin
+            if attente > PHRASE_PERIMEE:
+                diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente)
+                continue
+            await self.signaler_ecoute("analyse")
+            texte, duree = await asyncio.to_thread(whisper.transcrire, modele_vocal, phrase.audio, PROMPT_WHISPER)
+            await self.signaler_ecoute("ecoute", derniere=texte, duree=round(duree, 2))
+            if not texte or pause_ecoute.PAUSE.is_set():
+                diagnostic.phrase(phrase.duree, duree, texte, "rien entendu", attente)
+                continue
+            text_min = texte.lower()
+
+            # Le micro reste ouvert pendant que le COVAS parle : sur haut-parleurs, il s'entend
+            # lui-même (« Système COVAS opérationnel » contient « Covas » et « système »). Une phrase
+            # commencée pendant qu'il parlait n'est gardée que si elle COMMENCE par « Covas »
+            # (ou si elle a été dite touche « appuyer pour parler » enfoncée).
+            debut_voix = phrase.debut + capture.AVANT
+            if not phrase.appel and self.a_parle_depuis(debut_voix) and not commence_par_reveil(text_min):
+                diagnostic.phrase(phrase.duree, duree, texte, "pendant que le COVAS parlait : écho ignoré", attente)
+                continue
+
+            if phrase.appel or contient_reveil(text_min, MOTS_REVEIL) or time.monotonic() < attente_ordre:
+                if est_reveil_seul(text_min, MOTS_REVEIL):
+                    # « Covas » seul : le COVAS répond, puis la phrase suivante est un ordre
+                    chemin_reveil = await obtenir_chemin_audio("mots_reveil")
+                    if chemin_reveil:
+                        await self.tts_queue.put(chemin_reveil)
+                        await self.tts_queue.join()
+                    attente_ordre = time.monotonic() + ATTENTE_APRES_REVEIL
+                    diagnostic.phrase(phrase.duree, duree, texte, "mot de réveil seul", attente)
+                    continue
+                attente_ordre = 0.0
+                # Commande ou conversation (voir module/dialogue/conversation.py). La politesse est
+                # notée puis retirée : la commande est toujours exécutée.
+                decision = await self.traiter_phrase(texte, debut_ecoute=phrase.debut)
+            elif conversation.attend_reponse():
+                # Le COVAS vient de poser une question : on peut lui répondre sans « Covas »
+                decision = await self.traiter_phrase(texte, reveil=False, debut_ecoute=phrase.debut)
+            else:
+                diagnostic.phrase(phrase.duree, duree, texte, "sans « Covas » : ignorée", attente)
+                continue
+            diagnostic.phrase(phrase.duree, duree, texte, _resume_decision(decision), attente)
 
     async def boucle_principale(self):
         self.taches = set()
@@ -336,46 +405,42 @@ class CovasBackend:
         logs.ecouter_evenements(conversation.observer_evenement)
         self.lancer_tache(conversation.surveiller_initiatives(logs.ETAT, self.jouer_replique,
                                                               self.occupe), "conversations")
+        self.lancer_tache(self.surveiller_etat_ecoute(), "état de l'écoute")
 
         await self.verifier_systemes(serveur_web)
+        diagnostic.ecrire()
         await asyncio.sleep(0.3)        # laisse les modules annoncer leur démarrage
+        if ecoute is not None:
+            ecoute.vider()              # ce qui a été dit pendant le démarrage n'est pas un ordre
+        await self.boucle_ecoute()
 
-        while True:
-            if pause_ecoute.PAUSE.is_set():      # studio vocal ouvert : ses répliques ne sont pas des ordres
-                await asyncio.sleep(0.2)
-                continue
-            debut_ecoute = time.monotonic()
-            text = await asyncio.to_thread(ecouter)
-            if pause_ecoute.PAUSE.is_set():
-                continue
 
-            if text:
-                text_min = text.lower()
+def commence_par_reveil(texte):
+    """La phrase commence-t-elle par « Covas » (« Hé Covas, ... ») ?"""
+    return conversation.sans_reveil(normaliser(texte)) != normaliser(texte)
 
-                if not contient_reveil(text_min, MOTS_REVEIL):
-                    # Le COVAS vient de poser une question : on peut lui répondre sans « Covas »
-                    if conversation.attend_reponse():
-                        await self.traiter_phrase(text, reveil=False, debut_ecoute=debut_ecoute)
-                    continue
 
-                if est_reveil_seul(text_min, MOTS_REVEIL):
-                    # « Covas » seul : le COVAS répond, puis écoute la commande
-                    chemin_reveil = await obtenir_chemin_audio("mots_reveil")
-                    if chemin_reveil:
-                        await self.tts_queue.put(chemin_reveil)
-                        await self.tts_queue.join()
+def _libelle_commande(action):
+    """Ce qui s'affiche sous la phrase du commandant : « commande : train_atterrissage »."""
+    return f"commande : {action}"
 
-                    debut_ecoute = time.monotonic()
-                    text = await asyncio.to_thread(ecouter)
-                    if pause_ecoute.PAUSE.is_set() or not text:
-                        continue
 
-                # Commande ou conversation (voir module/dialogue/conversation.py). La politesse est
-                # notée puis retirée : la commande est toujours exécutée.
-                await self.traiter_phrase(text, debut_ecoute=debut_ecoute)
+def _resume_decision(decision):
+    if decision is None:
+        return "?"
+    if decision.type == "commande":
+        return f"commande {decision.action} ({decision.raison})"
+    if decision.type == "conversation":
+        return f"conversation {decision.sujet} ({decision.raison})"
+    return f"{decision.type} ({decision.raison})"
 
 
 def demarrer(progression=None):
     """Active le COVAS : chargements, puis boucle d'écoute (ne rend la main qu'à l'arrêt)."""
     initialiser(progression)
-    asyncio.run(CovasBackend(progression).boucle_principale())
+    try:
+        asyncio.run(CovasBackend(progression).boucle_principale())
+    finally:
+        if ecoute is not None:
+            ecoute.arreter()
+        diagnostic.ecrire()

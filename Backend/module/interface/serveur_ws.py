@@ -52,6 +52,7 @@ _demandes = None       # async fonction(demande) : route Spansh, profil Inara...
 _taches = set()
 _programme = None      # nom du programme en cours (décollage, voyage...), None sinon
 _reseau = {"actif": False, "port": PORT, "adresses": []}    # second écran tel qu'il a démarré
+_ecoute = None         # dernier état de l'écoute du micro (main.py), renvoyé à chaque nouvelle interface
 LONGUEUR_MAX_QUESTION = 300
 
 
@@ -100,6 +101,12 @@ async def envoyer_donnees_web(donnees: dict):
     # Une interface fermée entre-temps lève une erreur : elle est retirée par son gestionnaire.
     await asyncio.gather(*(client.send(message) for client in list(_clients)),
                          return_exceptions=True)
+
+
+def retenir_ecoute(message):
+    """Dernier état de l'écoute du micro : envoyé aussi aux interfaces qui se connectent ensuite."""
+    global _ecoute
+    _ecoute = dict(message)
 
 
 def programme_actuel():
@@ -189,6 +196,8 @@ async def _gerer_interface(websocket, *_):
             await _envoyer(websocket, _instantane())
         await _envoyer(websocket, {"type": "reglages", "reglages": reglages.document()})
         await _envoyer(websocket, {"type": "programme", "nom": _programme})
+        if _ecoute:
+            await _envoyer(websocket, _ecoute)
         if local:
             await _envoyer(websocket, infos_second_ecran())
         async for message in websocket:

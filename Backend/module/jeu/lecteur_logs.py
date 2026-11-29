@@ -45,10 +45,37 @@ from module.interface.serveur_ws import definir_demandes, definir_instantane, en
 _log = logging.getLogger(__name__)
 
 # --- CHEMINS D'ACCÈS ---
-# Dossier standard du jeu. S'il a été déplacé, indique le bon chemin dans la
-# variable d'environnement COVAS_DOSSIER_ED.
+def dossier_parties_enregistrees():
+    """Dossier « Parties enregistrées » de Windows, là où il est vraiment : il peut avoir été
+    déplacé (OneDrive, autre disque) et ne plus être dans le dossier de l'utilisateur."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
+                            ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+            u = uuid.UUID("4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4")          # FOLDERID_SavedGames
+            guid = _GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            chemin = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None,
+                                                          ctypes.byref(chemin)) == 0:
+                try:
+                    if chemin.value:
+                        return chemin.value
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(chemin)
+        except (OSError, AttributeError, ValueError):
+            pass
+    return os.path.join(os.path.expanduser("~"), "Saved Games")
+
+
+# Dossier du jeu. Introuvable : indique le bon chemin dans la variable d'environnement COVAS_DOSSIER_ED.
 DOSSIER_ED = os.environ.get("COVAS_DOSSIER_ED") or os.path.join(
-    os.path.expanduser("~"), "Saved Games", "Frontier Developments", "Elite Dangerous")
+    dossier_parties_enregistrees(), "Frontier Developments", "Elite Dangerous")
 
 CHEMIN_STATUS = os.path.join(DOSSIER_ED, "Status.json")
 CHEMIN_LOGS = os.path.join(DOSSIER_ED, "Journal.*.log")
@@ -1942,8 +1969,11 @@ async def surveiller_fichiers_auxiliaires():
                     await _controler_carburant()
             except Exception as erreur:
                 _log.warning(f"Erreur sur {os.path.basename(fichier.chemin)} : {erreur!r}")
-        _enregistrer_suivis()      # les suivis modifiés sont écrits (au plus toutes les 2 s)
-        await asyncio.sleep(1.0)   # Check toutes les secondes, très léger
+        try:
+            _enregistrer_suivis()      # les suivis modifiés sont écrits (au plus toutes les 2 s)
+        except Exception:              # jamais au point d'arrêter la surveillance des fichiers
+            _log.exception("Écriture des suivis")
+        await asyncio.sleep(1.0)       # Check toutes les secondes, très léger
 
 
 # =====================================================================

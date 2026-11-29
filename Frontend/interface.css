@@ -100,6 +100,28 @@ body[data-liaison="en-ligne"] .liaison { color: var(--ambre); }
 body[data-liaison="en-ligne"] .liaison i { background: var(--orange); box-shadow: 0 0 0.5rem var(--orange); }
 body[data-liaison="simulation"] .liaison { color: var(--jaune); }
 body[data-liaison="simulation"] .liaison i { background: var(--jaune); }
+/* Écoute du micro : bouton discret à côté de la liaison (clic : rapport de diagnostic) */
+.ecoute {
+    display: flex; align-items: center; gap: 0.4rem; font: inherit; font-size: 0.78rem; color: var(--eteint);
+    background: none; border: 1px solid transparent; padding: 0.1rem 0.35rem; cursor: pointer;
+}
+.ecoute:hover, .ecoute:focus-visible { border-color: var(--eteint); outline: none; }
+.ecoute i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--eteint); }
+.ecoute[data-etat="ecoute"] { color: var(--ambre); }
+.ecoute[data-etat="ecoute"] i { background: var(--ambre); }
+.ecoute[data-etat="parole"] { color: var(--creme); }
+.ecoute[data-etat="parole"] i, .ecoute[data-etat="analyse"] i { background: var(--creme); box-shadow: 0 0 0.5rem var(--creme); }
+.ecoute[data-etat="analyse"] { color: var(--creme); }
+.ecoute[data-etat="erreur"] { color: var(--rouge, #ff4a3d); }
+.ecoute[data-etat="erreur"] i { background: var(--rouge, #ff4a3d); }
+.ecoute[data-etat="pause"] i { background: var(--jaune); }
+/* Dernière phrase captée par le micro */
+.entendu { margin: 0.35rem 0 0; font-size: 0.72rem; color: var(--eteint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entendu span { text-transform: uppercase; letter-spacing: 0.08em; }
+.entendu q { color: var(--ambre); }
+/* Bouton d'action : bref accusé quand la commande part, refus visible quand elle ne part pas */
+[data-action].envoye { box-shadow: 0 0 0 1px var(--creme), 0 0 0.8rem var(--orange); }
+[data-action].refuse { box-shadow: 0 0 0 1px var(--rouge, #ff4a3d); }
 
 .identite { display: flex; flex: 1; gap: 2.4rem; min-width: 0; }
 .identite div { min-width: 0; }
@@ -843,6 +865,7 @@ body[data-mode="combat"] .pips .pip.demi { background: linear-gradient(90deg, va
 .son-volume { display: grid; grid-template-columns: minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.7rem; }
 .son-volume input { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .son-volume b { font-size: 1.05rem; font-weight: 400; color: var(--creme); text-align: right; }
+.son-aide { font-size: 0.72rem; color: var(--eteint); }
 .son-vumetre { --niveau: 0; height: 0.8rem; overflow: hidden; background: repeating-linear-gradient(90deg, var(--marron-2) 0 0.45rem, transparent 0.45rem 0.6rem); }
 .son-vumetre i { display: block; width: 100%; height: 100%; transform-origin: left; transform: scaleX(var(--niveau)); background: repeating-linear-gradient(90deg, var(--eteint) 0 0.45rem, transparent 0.45rem 0.6rem); }
 .son-vumetre[data-etat="bon"] i { background: repeating-linear-gradient(90deg, var(--glace) 0 0.45rem, transparent 0.45rem 0.6rem); }

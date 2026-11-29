@@ -24,3 +24,8 @@ Backend/data/suivi/
 # Application à partager (distribution/construire_application.py)
 Application/
 .construction/
+
+# Propre à chaque PC : réglage du modèle vocal mesuré, rapport de diagnostic, version installée
+Backend/data/voix_reglage.json
+Backend/data/diagnostic.txt
+Backend/data/edition.json

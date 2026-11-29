@@ -8,7 +8,8 @@ COVAS est un assistant vocal de bord pour **Elite Dangerous**, écrit en Python.
 
 ## Fonctionnalités
 
-- **Commandes vocales** avec mot de réveil (« Covas… »), reconnaissance vocale locale via Whisper (`faster-whisper`, sur GPU), tolérante aux erreurs d'écoute (sigles épelés, mots approchés).
+- **Commandes vocales** avec mot de réveil (« Covas… ») ou touche « appuyer pour parler », reconnaissance vocale locale via Whisper (`faster-whisper`). Le micro reste ouvert en continu, un détecteur de voix (Silero) découpe les phrases sans en manger le début, et le réglage du modèle (grand ou petit, carte graphique ou processeur) est **mesuré** au premier lancement selon la vitesse du PC.
+- **Compréhension par jetons** (`data/jetons.json`) : une phrase est découpée en concepts (« sortir » + « train »), si bien que *« descends les roues »*, *« déploie les pattes »* ou *« baisse le train d'atterrissage »* mènent au même ordre, et *« il est quelle heure ? »* comme *« tu peux me donner l'heure ? »* à la même réponse. Le COVAS se souvient du dernier objet commandé (*« éteins-les »* après les phares). Tolérance aux erreurs d'écoute (sigles épelés, mots approchés), sans jamais deviner un ordre risqué (décollage, fuite…).
 - **Macros de pilotage** : NVG, phares, armement, mode HUD, mode silencieux, vitesse zéro / plein gaz, décollage et appontage complets, services de la station, cartes, fuite, puce thermique, ciblage, ordres au chasseur, drones, autopilote station et de route, modes d'énergie (pips)… et une commande **« stop »** qui interrompt tout.
 - **Lecture automatique des touches** depuis le fichier `.binds` du jeu (AZERTY ou QWERTY détecté). Une commande sans touche clavier reçoit une **touche virtuelle** (F13 à F20) qu'on ne peut pas déclencher par erreur.
 - **Suivi du jeu en temps réel** : `Journal.*.log`, `Status.json`, `NavRoute.json`, `ModulesInfo.json`, `Cargo.json`.
@@ -24,7 +25,7 @@ COVAS est un assistant vocal de bord pour **Elite Dangerous**, écrit en Python.
 
 - **Windows** (envoi des touches, gestion des fenêtres et de l'audio propres à Windows)
 - **Python 3** avec un environnement virtuel `.venv` à la racine
-- **Carte graphique NVIDIA** avec CUDA : le modèle Whisper tourne sur le GPU en `float16`
+- **Carte graphique NVIDIA** conseillée (CUDA, génération 5.3 et plus) : le meilleur réglage est choisi et mémorisé au premier lancement (voir *Modèle vocal*). Sans elle, ou avec une GTX 900 (trop ancienne pour CTranslate2 4), le petit modèle tourne sur le processeur.
 - Un **micro**
 - Elite Dangerous installé (le COVAS fonctionne aussi jeu fermé : il attend son journal)
 - Un deuxième écran est conseillé : l'application s'ouvre en plein écran sur l'écran secondaire, le jeu reste sur le principal
@@ -35,7 +36,7 @@ Bibliothèques utilisées par le projet :
 
 ```
 faster-whisper
-SpeechRecognition
+onnxruntime
 PyAudio
 sounddevice
 numpy
@@ -49,7 +50,7 @@ nvidia-cudnn-cu12
 
 ```bat
 python -m venv .venv
-.venv\Scripts\pip install faster-whisper SpeechRecognition PyAudio sounddevice numpy pydirectinput websockets pywebview pygame nvidia-cublas-cu12 nvidia-cudnn-cu12
+.venv\Scripts\pip install -r Backend\requirements.txt
 ```
 
 Les bibliothèques NVIDIA (cuBLAS, cuDNN) installées dans le `.venv` sont trouvées automatiquement au lancement.
@@ -60,10 +61,14 @@ Le modèle Whisper (format CTranslate2) se place dans `Backend/module/` :
 
 | Dossier | Modèle |
 |---|---|
-| `module/modele_vocal_turbo/` | `large-v3-turbo` (recommandé, meilleur en français) |
-| `module/modele_vocal_fr/` | ancien modèle `small`, utilisé en secours si le premier est absent |
+| `module/modele_vocal_turbo/` | `large-v3-turbo` (grand modèle, le plus juste) |
+| `module/modele_vocal_fr/` | `small` (petit modèle : cartes plus anciennes, processeur) |
 
 Chaque dossier doit contenir un fichier `model.bin`.
+
+Au premier lancement, `module/son/whisper.py` essaie les réglages du plus juste au plus léger (grand modèle en `float16`, grand modèle compressé, petit modèle sur la carte, processeur) et garde le premier assez rapide ; le résultat est mémorisé dans `data/voix_reglage.json`. Mesures du 29/11/2026 (temps par phrase) : RTX 4070 Ti, grand modèle 0,1 à 0,4 s ; GTX 1650, petit modèle 0,6 à 0,8 s (le grand modèle y prend 1,9 s, et 7 s en `float16`) ; processeur, petit modèle 1,3 à 1,5 s.
+
+Le profil se force dans `data/config.toml`, section `[voix]` (`profil = "rtx"`, `"gtx"` ou `"processeur"`, `carte = 0` pour choisir la carte).
 
 ---
 
@@ -77,17 +82,25 @@ Double-clic sur **`COVAS.bat`** (sans console), ou :
 .venv\Scripts\python.exe Backend\app.py
 ```
 
-La fenêtre s'ouvre sur l'écran d'accueil, **COVAS en veille** (ni micro, ni touches, ni modèle chargé). Le bouton central **Activer** lance le démarrage : chaque étape s'affiche (répliques, modèle vocal, calibrage du micro, sous-systèmes), puis l'écran laisse place au panneau de contrôle.
+La fenêtre s'ouvre sur l'écran d'accueil, **COVAS en veille** (ni micro, ni touches, ni modèle chargé). Le bouton central **Activer** lance le démarrage : chaque étape s'affiche (répliques, modèle vocal, ouverture du micro, sous-systèmes), puis l'écran laisse place au panneau de contrôle.
 
-Au démarrage, le COVAS vérifie le serveur d'interface, le dossier des journaux, le fichier `.binds` et le micro. Si tout va bien, il annonce « systèmes opérationnels » ; sinon il affiche la liste des problèmes.
+Au démarrage, le COVAS vérifie le serveur d'interface, le dossier des journaux, le fichier `.binds`, le micro, et que le jeu n'est pas lancé en administrateur (Windows bloquerait alors ses touches). Si tout va bien, il annonce « systèmes opérationnels » ; sinon il affiche la liste des problèmes.
 
-### En console
+### Application à partager (trois versions)
 
 ```bat
-.venv\Scripts\python.exe Backend\main.py
+"CONSTRUIRE APPLICATION.bat" --installateur
 ```
 
-Ouvrir ensuite `Frontend/interface.html` : l'interface se connecte toute seule au backend.
+Fabrique `Application/COVAS/COVAS.exe` puis trois installateurs (`distribution/covas.iss`, Inno Setup 6) :
+
+| Installateur | Contenu |
+|---|---|
+| `Installer COVAS RTX.exe` | grand modèle + petit modèle de secours (cartes RTX) |
+| `Installer COVAS GTX.exe` | petit modèle seulement (GTX 10xx/16xx/9xx, AMD, Intel) |
+| `Installer COVAS Alertes.exe` | sans reconnaissance vocale : alertes, interface, boutons, phrases tapées |
+
+`--edition gtx` n'en fabrique qu'un. La version installée est écrite dans `data/edition.json` (`module/edition.py`) ; les bibliothèques NVIDIA ne sont copiées que pour une carte NVIDIA utilisable. Le mode d'emploi pour les joueurs est `distribution/LISEZ-MOI.txt`.
 
 ### Studio vocal seul
 
@@ -98,7 +111,9 @@ Ouvrir ensuite `Frontend/interface.html` : l'interface se connecte toute seule a
 ## Utilisation
 
 - Dire **« Covas »** suivi d'une commande : *« Covas, sors le train »*, *« Covas, active les NVG s'il te plaît »*.
-- Dire seulement **« Covas »** pour passer en écoute active.
+- Dire seulement **« Covas »** : il répond, et la phrase suivante (dans les 7 secondes) est prise comme un ordre, sans redire « Covas ».
+- **Appuyer pour parler** (Réglages > Son) : le COVAS n'écoute que touche enfoncée (F12, bouton de souris…), sans « Covas ». Conseillé avec Discord : les conversations ne sont plus transcrites.
+- L'interface montre l'état du micro (« Micro : écoute », « Analyse… ») et la **dernière phrase entendue**, même sans « Covas » ; un clic sur l'état du micro ouvre le rapport de diagnostic.
 - Quand le COVAS vient de poser une question, on peut lui répondre **sans** redire « Covas » (8 secondes).
 - **« Covas, stop »** interrompt une macro ou un programme en cours (décollage, autopilote…).
 - On peut aussi **écrire** au COVAS dans le champ « Communications » de l'interface, ou utiliser les **boutons** du panneau.
@@ -119,13 +134,14 @@ Assistance-COVAS/
 │   ├── data/
 │   │   ├── barks.json             Commandes, mots-clés et répliques associées
 │   │   ├── conversations.json     Sujets de conversation et initiatives du COVAS
+│   │   ├── jetons.json            Concepts et règles de la compréhension par jetons
 │   │   ├── exobiologie.json       Données d'exobiologie (espèces, valeurs)
 │   │   ├── reglages.json          Réglages enregistrés depuis l'interface
 │   │   ├── SCRIPT_VOIX.md         Script des répliques à enregistrer
 │   │   ├── SCRIPT_CONVERSATIONS.md
 │   │   └── son/                   Répliques enregistrées (.mp3)
 │   └── module/
-│       ├── dialogue/          Compréhension des phrases, conversations, choix des répliques
+│       ├── dialogue/          Compréhension (jetons, mots-clés), conversations, choix des répliques
 │       ├── jeu/               Lecture des journaux, exploration, chasse, avaries, EDSM
 │       ├── pilotage/          Macros, lecture du .binds, touches virtuelles, pips, actions
 │       ├── interface/         Serveur WebSocket, réglages, terminal stylisé, plans
@@ -145,7 +161,7 @@ Assistance-COVAS/
 ### Fonctionnement en bref
 
 ```
-Micro ──► Whisper (GPU) ──► compréhension ──► file des actions ──► macros ──► touches du jeu
+Micro ──► capture (Silero) ──► Whisper ──► jetons / mots-clés ──► file des actions ──► macros ──► touches du jeu
                                     │                                   │
                                     └────► conversation ──► file des voix ──► haut-parleurs
 Journaux du jeu ──► lecteur_logs ──► état du vaisseau ──► WebSocket (ws://localhost:8765) ──► interface
@@ -161,7 +177,7 @@ L'interface envoie au backend des actions (`{"action": "train_atterrissage"}`), 
 
 | Variable | Rôle |
 |---|---|
-| `COVAS_DOSSIER_ED` | Dossier des journaux du jeu, s'il n'est pas dans `Saved Games\Frontier Developments\Elite Dangerous` |
+| `COVAS_DOSSIER_ED` | Dossier des journaux du jeu, s'il n'est pas dans `Parties enregistrées\Frontier Developments\Elite Dangerous` (le vrai dossier « Parties enregistrées » est demandé à Windows, même déplacé sur OneDrive ou un autre disque) |
 | `COVAS_DOSSIER_BINDS` | Dossier des fichiers `.binds`, s'il n'est pas dans `%LOCALAPPDATA%\Frontier Developments\Elite Dangerous\Options\Bindings` |
 | `COVAS_DEBUG=1` | Ouvre les outils de développement de la fenêtre |
 
@@ -207,9 +223,17 @@ python -m module.dialogue.conversation --verifier
 python -m module.dialogue.conversation "comment va le vaisseau"
 ```
 
-En mode application (sans console), les messages sont écrits dans `Backend/data/covas.log`.
+```bat
+:: Compréhension par jetons d'une phrase
+python -m module.dialogue.jetons "Covas, descends les roues"
 
-Si Whisper comprend mal un mot qui revient souvent, ajouter une correction dans la liste `CORRECTIONS` de `module/dialogue/comprehension.py`, en s'aidant de ce que la console affiche.
+:: Réglage du modèle vocal choisi sur ce PC (application : COVAS.exe --verifier-voix)
+python app.py --verifier-voix
+```
+
+Les erreurs sont écrites dans `Backend/data/covas.log`, et un rapport lisible dans `Backend/data/diagnostic.txt` (version, réglage et temps de réponse du modèle vocal, micro, dossiers du jeu, dernières phrases entendues avec la décision prise, derniers boutons). C'est ce fichier qu'un joueur doit envoyer quand « le COVAS ne comprend rien ».
+
+Si Whisper comprend mal un mot qui revient souvent, ajouter une correction dans la liste `CORRECTIONS` de `module/dialogue/comprehension.py`, en s'aidant de la ligne « Entendu » de l'interface ou du rapport. Pour un synonyme ou une nouvelle façon de dire un ordre, compléter `data/jetons.json`.
 
 ---
 

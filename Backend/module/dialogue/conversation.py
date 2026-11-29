@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from module import config
-from module.dialogue import morceaux
+from module.dialogue import jetons, morceaux
 from module.son import sons
 from module.dialogue.comprehension import (SEUIL_APPROCHE, meilleure_approche, normaliser, present,
                                            similarite, trouver_action_detail)
@@ -760,6 +760,36 @@ class Decision:
     raison: str = ""
 
 
+# Ordres lourds de conséquences : jamais lancés sur un mot entendu à peu près (« des collages »
+# ne fait pas décoller). Il faut le mot exact, ou une règle de jetons.
+COMMANDES_RISQUEES = {"decollage", "fuite", "autopilote_station", "autopilote_route", "apontage",
+                      "ravitaillement", "services", "vitesse_zero", "plein_gaz", "fsd",
+                      "assistance_vol", "carte_galaxie", "carte_systeme"}
+SEUIL_RISQUE = 0.92
+
+
+def _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions, ignorees):
+    """Règle de data/jetons.json à suivre plutôt que les mots-clés, ou None.
+    Une règle d'au moins deux groupes (objet + sens, énergie + moteurs, heure + demande...) passe
+    avant un mot-clé seul ; une règle d'un groupe ne sert que si aucun mot-clé exact n'est trouvé.
+    Une question sans verbe de demande n'est jamais un ordre (« le train est sorti ? »)."""
+    regle = jetons.reconnaitre(texte_norm)
+    if regle is None:
+        return None
+    if regle.genre == "commande":
+        if regle.cible not in actions or regle.cible in ignorees:
+            return None
+        if question and not est_demande(texte_norm):
+            return None
+    elif not sujet(regle.cible):
+        return None
+    if cle_sujet and cle_sujet != regle.cible and score_sujet >= regle.lettres:
+        return None                     # une question écrite telle quelle reste prioritaire
+    if regle.groupes >= 2 or not (commande.exacte or cle_sujet):
+        return regle
+    return None
+
+
 def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=False):
     """
     texte         : phrase entendue (politesse déjà retirée)
@@ -768,6 +798,13 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
                     par le COVAS peut alors être prise en compte
     echo_possible : le COVAS parlait pendant l'écoute (sa voix a pu être captée)
     """
+    decision = _decider(texte, actions, ignorees, etat, reveil, echo_possible)
+    if decision.type == "commande":
+        jetons.noter_commande(decision.action)      # « rentre-le » visera cet objet
+    return decision
+
+
+def _decider(texte, actions, ignorees, etat, reveil, echo_possible):
     texte_norm = sans_reveil(_normaliser_question(texte))
     if echo_possible and _echo(texte_norm):
         return Decision("ignore", raison="écho de la voix du COVAS")
@@ -795,7 +832,8 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
     # 2. Commande ou conversation ?
     commande = trouver_action_detail(texte, actions, ignorees)
     cle_sujet, score_sujet, sujet_approche, similarite_sujet = trouver_sujet(texte_norm)
-    question = est_question(texte_norm)
+    # Whisper écrit « ? » quand la voix monte : « la soute est ouverte ? » est une question
+    question = est_question(texte_norm) or texte.rstrip().endswith("?")
 
     def conversation(cle, raison):
         replique = choisir(sujet(cle)["repliques"], etat, memoire=cle)
@@ -807,6 +845,12 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
         if sujet("question_inconnue"):
             return conversation("question_inconnue", "question sans réponse prévue")
         return Decision("rien", raison="question non reconnue")
+
+    regle = _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions, ignorees)
+    if regle:
+        if regle.genre == "commande":
+            return Decision("commande", action=regle.cible, raison=regle.raison)
+        return conversation(regle.cible, regle.raison)
 
     if cle_sujet:
         faible = sujet(cle_sujet).get("faible")
@@ -832,6 +876,9 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
             or (similarite_sujet == commande.score and question)):
         return conversation(sujet_approche, f"question approchée ({similarite_sujet:.0%})")
     if commande.cle:
+        if commande.cle in COMMANDES_RISQUEES and commande.score < SEUIL_RISQUE:
+            return Decision("rien", raison=f"« {commande.mot_cle} » entendu à peu près "
+                                           f"({commande.score:.0%}) : ordre trop risqué pour deviner")
         return Decision("commande", action=commande.cle,
                         raison=f"commande approchée ({commande.score:.0%})")
     if question:

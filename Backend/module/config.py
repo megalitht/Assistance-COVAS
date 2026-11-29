@@ -41,6 +41,18 @@ ENTETE = """\
 # Une section par fonction. Le texte sert à la fois de modèle du fichier et de valeurs par
 # défaut (DEFAUTS est lu dans ce même texte) : un seul endroit à modifier.
 SECTIONS = {
+    "voix": """\
+[voix]
+# Reconnaissance vocale. Relancer le COVAS après un changement de profil ou de carte.
+# profil : "auto" (choisi selon la carte graphique), "rtx" (grand modèle, le plus juste),
+# "gtx" (grand modèle compressé, moins de mémoire vidéo) ou "processeur" (sans carte graphique).
+profil = "auto"
+carte = -1                # carte graphique à utiliser (0, 1...) ; -1 : la plus puissante
+# Écoute du micro (pris en compte tout de suite). La sensibilité et la touche « appuyer pour
+# parler » se règlent dans l'interface : Réglages > Son.
+fin_de_phrase = 0.6       # secondes de silence qui terminent une phrase (0.4 à 1.5)
+duree_max = 10            # secondes au plus pour une phrase
+""",
     "carburant": """\
 [carburant]
 # Alertes de carburant, en pourcentage du réservoir principal.

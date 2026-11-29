@@ -47,7 +47,9 @@ def _sous_programme(arguments):
         logging.basicConfig(stream=sys.stdout, level=logging.WARNING)
         from module.son import whisper
         modele = whisper.charger(print)
-        print(f"Modèle vocal prêt : {modele.model.device}")
+        print(f"Modèle vocal prêt : {modele.choix.resume()} (essai {modele.essai:.2f} s)")
+        for essai in modele.choix.secours:
+            print(f"  écarté : {essai}")
         sys.exit()
 
 
@@ -205,6 +207,18 @@ class Api:
         self._reprendre_ecoute("studio")
         self._pont.arreter()
         return {"ok": True}
+
+    def ouvrir_diagnostic(self):
+        """Clic sur l'état du micro : ouvre data/diagnostic.txt (à envoyer quand quelque chose cloche)."""
+        try:
+            from module import diagnostic
+            if not os.path.exists(diagnostic.CHEMIN):
+                diagnostic.noter("Version", note="COVAS pas encore activé")
+                diagnostic.ecrire()
+            os.startfile(diagnostic.CHEMIN)
+            return {"ok": True}
+        except OSError as erreur:
+            return {"erreur": f"rapport impossible à ouvrir ({erreur})"}
 
     def installer_plan(self, identifiant, contenu):
         """Bouton de l'atelier : remplace le plan du vaisseau (l'ancien est mis de côté)."""

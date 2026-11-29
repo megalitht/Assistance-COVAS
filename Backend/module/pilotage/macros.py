@@ -256,6 +256,57 @@ def jeu_au_premier_plan() -> bool:
     return bool(fenetre) and user32.GetForegroundWindow() == fenetre
 
 
+def _processus_eleve(pid=None):
+    """True si le processus (None : le COVAS) tourne en administrateur. None si on ne peut pas savoir."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32, advapi32 = ctypes.windll.kernel32, ctypes.windll.advapi32
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    processus = kernel32.GetCurrentProcess() if pid is None else kernel32.OpenProcess(0x1000, False, pid)
+    if not processus:                     # accès refusé : programme en administrateur (ou système)
+        return True if pid is not None and ctypes.GetLastError() == 5 else None
+    jeton = wintypes.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(processus, 0x0008, ctypes.byref(jeton)):    # TOKEN_QUERY
+            # Refusé : c'est ce qui arrive face à un programme lancé en administrateur
+            return True if pid is not None and ctypes.GetLastError() == 5 else None
+        eleve, taille = wintypes.DWORD(), wintypes.DWORD()
+        if not advapi32.GetTokenInformation(jeton, 20, ctypes.byref(eleve), ctypes.sizeof(eleve),
+                                            ctypes.byref(taille)):                 # TokenElevation
+            return None
+        return bool(eleve.value)
+    finally:
+        if jeton:
+            kernel32.CloseHandle(jeton)
+        if pid is not None:
+            kernel32.CloseHandle(processus)
+
+
+def jeu_administrateur() -> bool:
+    """True si Elite Dangerous tourne en administrateur et pas le COVAS : Windows refuse alors les
+    touches envoyées par le COVAS (protection UIPI), boutons comme ordres vocaux."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.FindWindowW.restype = wintypes.HWND
+        fenetre = user32.FindWindowW(FENETRE_JEU, None)
+        if not fenetre:
+            return False
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(fenetre, ctypes.byref(pid))
+        return bool(_processus_eleve(pid.value)) and not _processus_eleve()
+    except (OSError, AttributeError):
+        return False
+
+
 TITRE_INTERFACE = "COVAS — Assistance de bord"     # <title> de Frontend/interface.html
 
 

@@ -1364,6 +1364,8 @@
         } else if (message.type === 'reglages') {
             window.COVAS_REGLAGES?.recevoir(message);
             marquerTouches(message.reglages);
+        } else if (message.type === 'ecoute') {
+            afficherEcoute(message);
         } else if (['acces', 'pin', 'refus', 'second_ecran'].includes(message.type)) {
             window.COVAS_SECOND_ECRAN?.recevoir(message);      // second écran : PIN, adresse du PC
         }
@@ -1414,12 +1416,63 @@
         hologrammes.forEach(h => { if (h.id === plan.id) h.poserPlan(plan, plan.id); });
     }
 
-    function envoyerAction(action) {
+    /** Bouton d'action : la commande part (accusé visible) ou ne part pas (refus visible et expliqué).
+        Avant, un clic sans liaison ne faisait rien du tout, sans un mot. */
+    function envoyerAction(action, bouton) {
         if (simulation) {
             window.COVAS_DEMO?.action?.(action);       // la simulation répond elle-même (aucune touche)
+            marquerBouton(bouton, 'envoye');
             return;
         }
-        if (socket && socket.readyState === WebSocket.OPEN && autorise()) socket.send(JSON.stringify({ action }));
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            marquerBouton(bouton, 'refuse');
+            noterLocal(`Liaison avec le COVAS coupée : « ${(bouton?.textContent || action).trim()} » n'est pas parti`);
+            return;
+        }
+        if (!autorise()) { marquerBouton(bouton, 'refuse'); return; }
+        socket.send(JSON.stringify({ action }));
+        marquerBouton(bouton, 'envoye');
+    }
+
+    function marquerBouton(bouton, classe) {
+        if (!bouton?.classList) return;
+        bouton.classList.remove('envoye', 'refuse');
+        void bouton.offsetWidth;                 // relance l'effet si on reclique tout de suite
+        bouton.classList.add(classe);
+        setTimeout(() => bouton.classList.remove(classe), 700);
+    }
+
+    /** Ligne du journal écrite par l'interface elle-même (liaison coupée...). */
+    let idLocal = -1;
+    function noterLocal(texte, gravite = 'attention') {
+        recevoir({ type: 'evenement', evenement: { id: idLocal--, h: new Date().toISOString(), nom: 'COVAS',
+            categorie: 'covas', gravite, texte, hostile: false, n: 1 } });
+    }
+
+    // ----------------------------------------------------------------
+    //  ÉCOUTE DU MICRO (main.py) : état, dernière phrase entendue, temps de réponse
+    // ----------------------------------------------------------------
+    const ETATS_ECOUTE = { ecoute: 'Micro : écoute', parole: 'Micro : voix…', analyse: 'Analyse…',
+        pause: 'Micro en pause', erreur: 'Micro en panne', alertes: 'Alertes seules' };
+    function afficherEcoute(message) {
+        const bouton = $('etat-ecoute');
+        if (!bouton) return;
+        bouton.hidden = false;
+        bouton.dataset.etat = message.etat;
+        ecrire('ecoute', ETATS_ECOUTE[message.etat] || message.etat);
+        const details = [];
+        if (message.micro) details.push(`Micro : ${message.micro}`);
+        if (message.modele) details.push(`Modèle vocal : ${message.modele}`);
+        if (message.latence != null) details.push(`Temps de réponse moyen : ${String(message.latence).replace('.', ',')} s`);
+        if (message.etat === 'alertes') details.push('Version sans reconnaissance vocale : les boutons et le champ « Écrire au COVAS » fonctionnent.');
+        details.push('Clic : ouvrir le rapport de diagnostic (à envoyer en cas de souci)');
+        bouton.title = details.join('\n');
+        if (message.derniere !== undefined) {
+            const ligne = $('derniere-entendue');
+            ligne.hidden = !message.derniere;
+            ecrire('entendu', message.derniere);
+            ecrire('entendu-duree', message.duree != null ? `${String(message.duree).replace('.', ',')} s` : '');
+        }
     }
 
     /** Phrase écrite au COVAS : le backend la traite comme si elle suivait « Covas ». */
@@ -1656,7 +1709,7 @@
         tous('[data-action]').forEach(bouton => {
             bouton.onclick = () => {
                 if (bouton.closest('[data-commandes], .vue-surface, .vue-chasseur') && performance.now() < protectionCommandes) return;
-                envoyerAction(bouton.dataset.action);
+                envoyerAction(bouton.dataset.action, bouton);
             };
         });
         tous('.parler').forEach(formulaire => {
@@ -1669,6 +1722,7 @@
         });
         installerBoussole();
         installerQuitter();
+        $('etat-ecoute').onclick = () => window.pywebview?.api?.ouvrir_diagnostic?.();
         $('selecteur-mode').onclick = () => {
             modeChoisi = { auto: 'combat', combat: 'nav', nav: 'auto' }[modeChoisi];
             garderPreference('covas-mode', modeChoisi);

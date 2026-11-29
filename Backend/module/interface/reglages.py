@@ -9,7 +9,8 @@ Pour les commandes (voir commandes.py), seulement ce qui diffère de l'origine :
   touches    : {commande: [touche, [modificateurs]]}
   sequences  : {séquence: [étapes]}
 Pour le son (voir audio.py) :
-  audio      : {entree: micro, sortie: casque ou haut-parleurs (None : Windows), volume: 0 à 100}
+  audio      : {entree: micro, sortie: casque ou haut-parleurs (None : Windows), volume: 0 à 100,
+                sensibilite: 30 à 80 (détecteur de voix), parler: touche « appuyer pour parler » ou ""}
 
 Tout ce qui arrive de l'interface est revérifié ici. Aucune touche, aucun import de macros.py.
 """
@@ -51,6 +52,9 @@ MODES_PERSO_MAX = 12
 VAISSEAUX_MAX = 80
 LONGUEUR_NOM = 24
 LONGUEUR_PERIPHERIQUE = 200
+# Touches proposées pour « appuyer pour parler » (noms compris par module/son/capture.py)
+TOUCHES_PARLER = ("f12", "f11", "f10", "f9", "insert", "pause", "verrnum", "souris4", "souris5",
+                  "ctrl droit", "alt droit")
 _ID_PERSO = re.compile(r"^mode_perso_[a-z0-9]{1,16}$")
 _TYPE_VAISSEAU = re.compile(r"^[a-z0-9_]{1,40}$")
 
@@ -100,10 +104,18 @@ def _audio_propre(brut):
     def peripherique(valeur):
         return valeur if isinstance(valeur, str) and 0 < len(valeur) <= LONGUEUR_PERIPHERIQUE else None
 
-    volume = brut.get("volume")
-    valide = isinstance(volume, (int, float)) and not isinstance(volume, bool) and math.isfinite(volume)
+    def nombre(cle, mini, maxi, defaut):
+        valeur = brut.get(cle)
+        valide = isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and math.isfinite(valeur)
+        return max(mini, min(maxi, round(valeur))) if valide else defaut
+
+    parler = brut.get("parler")
     return {"entree": peripherique(brut.get("entree")), "sortie": peripherique(brut.get("sortie")),
-            "volume": max(0, min(100, round(volume))) if valide else 100}
+            "volume": nombre("volume", 0, 100, 100),
+            # Écoute (module/son/capture.py) : sensibilité du détecteur de voix, en % (30 : entend
+            # même une voix faible ; 80 : seulement une voix nette), et touche « appuyer pour parler »
+            "sensibilite": nombre("sensibilite", 30, 80, 50),
+            "parler": parler if isinstance(parler, str) and parler in TOUCHES_PARLER else ""}
 
 
 def nettoyer(brut):

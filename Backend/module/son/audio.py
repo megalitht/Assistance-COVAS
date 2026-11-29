@@ -124,7 +124,7 @@ def entree():
 
 
 def index_micro():
-    """Numéro du micro choisi pour speech_recognition. None : celui de Windows."""
+    """Numéro PyAudio du micro choisi (écoute du COVAS, module/son/capture.py). None : celui de Windows."""
     nom = entree()
     if not nom:
         return None

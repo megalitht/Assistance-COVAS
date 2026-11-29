@@ -1,7 +1,7 @@
 # Backend COVAS — Windows, Python 3.12 (versions installées dans .venv).
 # Installation : .venv\Scripts\python.exe -m pip install -r Backend\requirements.txt
 faster-whisper==1.2.1        # reconnaissance vocale (Whisper)
-SpeechRecognition==3.17.0    # capture du micro
+onnxruntime==1.30.0          # détecteur de voix Silero (installé avec faster-whisper)
 PyAudio==0.2.14
 sounddevice==0.5.6
 numpy==2.5.3

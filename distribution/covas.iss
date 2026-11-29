@@ -1,9 +1,16 @@
-﻿; covas.iss — Installateur tout-en-un du COVAS (Inno Setup 6).
-; Fabriqué par : CONSTRUIRE APPLICATION.bat --installateur  (voir construire_application.py)
+﻿; covas.iss — Installateurs du COVAS (Inno Setup 6), un par version.
+; Fabriqués par : CONSTRUIRE APPLICATION.bat --installateur  (voir construire_application.py)
 ;
-; Un seul fichier pour tout le monde. À l'installation, la carte graphique est détectée :
-;   - NVIDIA : version complète (grand modèle vocal + bibliothèques NVIDIA, ~4,6 Go)
-;   - autre (AMD, Intel...) : version processeur (petit modèle, ~1 Go installé)
+; /DEdition=rtx      « Installer COVAS RTX.exe »     grand modèle vocal (le plus juste) + petit modèle
+;                                                    de secours + bibliothèques NVIDIA
+; /DEdition=gtx      « Installer COVAS GTX.exe »     petit modèle seulement : cartes plus anciennes
+;                                                    (GTX 10xx, 16xx, 9xx) ou sans carte NVIDIA
+; /DEdition=alertes  « Installer COVAS Alertes.exe » sans reconnaissance vocale (alertes, interface,
+;                                                    boutons, phrases tapées)
+; Les bibliothèques NVIDIA ne sont copiées que si une carte NVIDIA utilisable est détectée (pas une
+; GTX 600/700/900, trop ancienne pour le modèle vocal ; /PROCESSEUR : jamais).
+; Toutes les versions s'installent au même endroit (même AppId) : en installer une autre remplace la
+; précédente, réglages gardés. La version installée est écrite dans Backend\data\edition.json.
 ; Installé dans le profil de l'utilisateur (pas besoin d'être administrateur) : le COVAS écrit
 ; dans son propre dossier (réglages, journaux), ce que « Program Files » interdirait.
 
@@ -13,11 +20,17 @@
 #ifndef Version
   #define Version "1.0"
 #endif
+#ifndef Edition
+  #define Edition "rtx"
+#endif
+#ifndef NomEdition
+  #define NomEdition "RTX"
+#endif
 
 [Setup]
 AppId={{8E4B1C52-6F0A-4C2B-9D47-C0A5B0E1D7A3}
 AppName=COVAS
-AppVerName=COVAS {#Version}
+AppVerName=COVAS {#NomEdition} {#Version}
 AppVersion={#Version}
 AppPublisher=COVAS
 DefaultDirName={localappdata}\Programs\COVAS
@@ -27,7 +40,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=..\Application
-OutputBaseFilename=Installer COVAS
+OutputBaseFilename=Installer COVAS {#NomEdition}
 Compression=lzma2/normal
 SolidCompression=yes
 LZMANumBlockThreads=8
@@ -43,19 +56,31 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "bureau"; Description: "Créer un raccourci sur le Bureau"
 
 [Files]
-; Commun à toutes les versions
+; Commun à toutes les versions (sans modèles vocaux ni bibliothèques NVIDIA)
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\data\studio\reglages.json"
+  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\module\modele_vocal_fr,\Backend\data\studio\reglages.json,\Backend\data\edition.json,\Backend\data\voix_reglage.json,\Backend\data\diagnostic.txt"
 ; Réglages de la voix du studio : jamais écrasés par une mise à jour (l'ami a pu étalonner sa voix)
 Source: "{#Source}\Backend\data\studio\reglages.json"; DestDir: "{app}\Backend\data\studio"; Flags: onlyifdoesntexist
-; Carte NVIDIA seulement
+#if Edition != "alertes"
+; Reconnaissance vocale : petit modèle (secours de la version RTX, modèle de la version GTX)
+Source: "{#Source}\Backend\module\modele_vocal_fr\*"; DestDir: "{app}\Backend\module\modele_vocal_fr"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Source}\Backend\nvidia\*"; DestDir: "{app}\Backend\nvidia"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: AvecNvidia
-Source: "{#Source}\Backend\module\modele_vocal_turbo\*"; DestDir: "{app}\Backend\module\modele_vocal_turbo"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: AvecNvidia
+#endif
+#if Edition == "rtx"
+Source: "{#Source}\Backend\module\modele_vocal_turbo\*"; DestDir: "{app}\Backend\module\modele_vocal_turbo"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [InstallDelete]
-; Carte changée (NVIDIA -> AMD) depuis la dernière installation : on retire ce qui ne sert plus
+; Version ou carte changée depuis la dernière installation : on retire ce qui ne sert plus
 Type: filesandordirs; Name: "{app}\Backend\nvidia"; Check: not AvecNvidia
-Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_turbo"; Check: not AvecNvidia
+#if Edition != "rtx"
+Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_turbo"
+#endif
+#if Edition == "alertes"
+Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_fr"
+#endif
+; Réglage du modèle vocal mesuré au premier lancement : à refaire avec les nouveaux fichiers
+Type: files; Name: "{app}\Backend\data\voix_reglage.json"
 
 [Icons]
 Name: "{autoprograms}\COVAS"; Filename: "{app}\COVAS.exe"
@@ -73,6 +98,7 @@ Type: filesandordirs; Name: "{app}"
 [Code]
 var
   Nvidia: Boolean;
+  Rtx: Boolean;
   NomCarte: String;
 
 { Cartes graphiques du PC (Windows les connaît toutes, même sur un portable à deux cartes) }
@@ -83,6 +109,7 @@ var
   Nom: String;
 begin
   Nvidia := False;
+  Rtx := False;
   NomCarte := '';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
@@ -95,8 +122,13 @@ begin
       if NomCarte <> '' then
         NomCarte := NomCarte + ', ';
       NomCarte := NomCarte + Nom;
-      if Pos('NVIDIA', Uppercase(Nom)) > 0 then
+      { GTX 600, 700 et 900 : trop anciennes pour le modèle vocal (il tourne alors sur le
+        processeur) : leurs 2 Go de bibliothèques NVIDIA ne serviraient à rien }
+      if (Pos('NVIDIA', Uppercase(Nom)) > 0) and (Pos('GTX 6', Uppercase(Nom)) = 0)
+        and (Pos('GTX 7', Uppercase(Nom)) = 0) and (Pos('GTX 9', Uppercase(Nom)) = 0) then
         Nvidia := True;
+      if (Pos('NVIDIA', Uppercase(Nom)) > 0) and (Pos('RTX', Uppercase(Nom)) > 0) then
+        Rtx := True;
     end;
   except
     Nvidia := False;
@@ -105,10 +137,10 @@ end;
 
 function AvecNvidia: Boolean;
 begin
-  Result := Nvidia;
+  Result := Nvidia and ('{#Edition}' <> 'alertes');
 end;
 
-{ « Installer COVAS.exe /PROCESSEUR » : version processeur même avec une carte NVIDIA (carte trop ancienne...) }
+{ « Installer COVAS ... .exe /PROCESSEUR » : sans bibliothèques NVIDIA même avec une carte NVIDIA }
 function ForcerProcesseur: Boolean;
 var
   I: Integer;
@@ -127,19 +159,42 @@ begin
   Result := True;
 end;
 
+function Conseil: String;
+begin
+  Result := '';
+  if ('{#Edition}' = 'rtx') and not Rtx then
+    Result := 'Conseil : pas de carte NVIDIA RTX détectée. La version GTX est plus légère et '
+      + 'suffit ; le COVAS RTX choisira de toute façon tout seul un réglage assez rapide.';
+  if ('{#Edition}' = 'gtx') and Rtx then
+    Result := 'Conseil : ta carte RTX peut faire tourner la version RTX, qui comprend mieux.';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\Backend\data\edition.json'),
+      '{"edition": "{#Edition}"}' + #13#10, False);
+end;
+
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var
   Version: String;
 begin
-  if Nvidia then
-    Version := 'complète, pour carte NVIDIA (reconnaissance vocale sur la carte graphique)'
+  if '{#Edition}' = 'rtx' then
+    Version := 'COVAS RTX : reconnaissance vocale complète (grand modèle)'
+  else if '{#Edition}' = 'gtx' then
+    Version := 'COVAS GTX : reconnaissance vocale légère (petit modèle)'
   else
-    Version := 'processeur (pas de carte NVIDIA : la reconnaissance vocale utilise le processeur)';
+    Version := 'COVAS Alertes : sans reconnaissance vocale (alertes, interface, boutons)';
+  if ('{#Edition}' <> 'alertes') and not Nvidia then
+    Version := Version + NewLine + Space + 'Pas de carte NVIDIA récente : la reconnaissance vocale utilisera le processeur';
   if NomCarte = '' then
     NomCarte := 'inconnue';
-  Result := 'Carte graphique : ' + NomCarte + NewLine + 'Version installée : ' + Version
-    + NewLine + NewLine + MemoDirInfo;
+  Result := 'Carte graphique : ' + NomCarte + NewLine + 'Version installée : ' + Version;
+  if Conseil <> '' then
+    Result := Result + NewLine + NewLine + Conseil;
+  Result := Result + NewLine + NewLine + MemoDirInfo;
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;

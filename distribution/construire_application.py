@@ -2,11 +2,17 @@
 construire_application.py — Fabrique l'application COVAS à partager : Application/COVAS/COVAS.exe
 
     CONSTRUIRE APPLICATION.bat           (à la racine du projet)
-    CONSTRUIRE APPLICATION.bat --installateur   (+ « Application/Installer COVAS.exe », à envoyer)
+    CONSTRUIRE APPLICATION.bat --installateur   (+ les trois installateurs, à envoyer)
+    CONSTRUIRE APPLICATION.bat --installateur --edition gtx    (un seul : rtx, gtx ou alertes)
     CONSTRUIRE APPLICATION.bat --zip            (+ Application/COVAS.zip)
 
-L'installateur (distribution/covas.iss, Inno Setup 6) détecte la carte graphique : NVIDIA -> version
-complète, sinon version processeur (sans le grand modèle ni les bibliothèques NVIDIA).
+Trois installateurs (distribution/covas.iss, Inno Setup 6), un par version (module/edition.py) :
+  « Installer COVAS RTX.exe »     grand modèle vocal (le plus juste) + petit modèle de secours ;
+  « Installer COVAS GTX.exe »     petit modèle seulement : cartes plus anciennes (GTX 10xx, 16xx,
+                                  9xx) ou PC sans carte NVIDIA, téléchargement bien plus léger ;
+  « Installer COVAS Alertes.exe » sans reconnaissance vocale : alertes, interface et boutons.
+Les bibliothèques NVIDIA ne sont installées que si une carte NVIDIA est détectée. Les trois versions
+s'installent au même endroit : en lancer une autre remplace la précédente (réglages gardés).
 
 Besoin : PyInstaller dans .venv (pip install pyinstaller). Le dossier produit ne demande rien
 d'installé chez la personne qui le reçoit : Python, les bibliothèques, les modèles vocaux et les
@@ -36,7 +42,7 @@ TRAVAIL = os.path.join(RACINE, ".construction")
 APPLI = os.path.join(SORTIE, "COVAS")
 CONTENU = os.path.join(APPLI, "Backend")        # dossier interne de PyInstaller, nommé comme les sources
 
-DONNEES = ["barks.json", "conversations.json", "exobiologie.json", "SCRIPT_VOIX.md",
+DONNEES = ["barks.json", "conversations.json", "jetons.json", "exobiologie.json", "SCRIPT_VOIX.md",
            "SCRIPT_CONVERSATIONS.md", "son", os.path.join("studio", "originaux.json")]
 LISEZ_MOI = "LISEZ-MOI.txt"
 MODELES = ["modele_vocal_turbo", "modele_vocal_fr"]
@@ -136,10 +142,26 @@ def _iscc():
     raise SystemExit("Inno Setup 6 introuvable : winget install JRSoftware.InnoSetup")
 
 
-def installateur():
+EDITIONS = {"rtx": "RTX", "gtx": "GTX", "alertes": "Alertes"}      # voir module/edition.py
+
+
+def installateur(edition):
     subprocess.run([_iscc(), f"/DSource={APPLI}", f"/DVersion={date.today():%Y.%m.%d}",
+                    f"/DEdition={edition}", f"/DNomEdition={EDITIONS[edition]}",
                     os.path.join(ICI, "covas.iss")], check=True)
-    return os.path.join(SORTIE, "Installer COVAS.exe")
+    return os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}.exe")
+
+
+def editions_demandees(arguments):
+    """--edition rtx,gtx (ou plusieurs --edition) ; rien : les trois."""
+    choisies = []
+    for i, argument in enumerate(arguments):
+        if argument == "--edition" and i + 1 < len(arguments):
+            choisies += arguments[i + 1].lower().split(",")
+    inconnues = [e for e in choisies if e not in EDITIONS]
+    if inconnues:
+        raise SystemExit(f"Édition inconnue : {', '.join(inconnues)} (rtx, gtx ou alertes)")
+    return choisies or list(EDITIONS)
 
 
 def taille(dossier):
@@ -155,6 +177,8 @@ if __name__ == "__main__":
     _copier(os.path.join(ICI, LISEZ_MOI), os.path.join(APPLI, LISEZ_MOI))
     print(f"\nApplication prête : {APPLI}  ({taille(APPLI) / 1e9:.1f} Go)")
     if "--installateur" in sys.argv:
-        print(f"Installateur : {installateur()}")
+        for edition in editions_demandees(sys.argv):
+            chemin = installateur(edition)
+            print(f"Installateur : {chemin}  ({os.path.getsize(chemin) / 1e9:.2f} Go)")
     if "--zip" in sys.argv:
         print(f"Archive : {archiver()}")

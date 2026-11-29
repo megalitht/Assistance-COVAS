@@ -19,6 +19,10 @@
         <div class="marque">
             <strong>COVAS</strong>
             <span class="liaison"><i></i><span data-v="liaison">Hors ligne</span></span>
+            <!-- Écoute du micro (main.py) : clic = ouvrir le rapport de diagnostic (data/diagnostic.txt) -->
+            <button type="button" class="ecoute" id="etat-ecoute" hidden data-etat="" title="Écoute du micro">
+                <i></i><span data-v="ecoute">Micro</span>
+            </button>
         </div>
 
         <dl class="identite">
@@ -266,6 +270,7 @@
             <section data-mobile="navigation" class="panneau">
                 <h2>Communications</h2>
                 <ol class="liste defile journal courte" id="liste-comms"></ol>
+                <p class="entendu" id="derniere-entendue" hidden title="Dernière phrase captée par le micro, même sans « Covas » : utile pour voir ce que le COVAS comprend"><span>Entendu</span> <q data-v="entendu"></q> <small data-v="entendu-duree"></small></p>
                 <form class="parler" id="form-question" autocomplete="off">
                     <label class="lecteur-seul" for="champ-question">Écrire au COVAS</label>
                     <input id="champ-question" type="text" maxlength="300" placeholder="Écrire au COVAS…" title="Comme une phrase dite après « Covas » : « comment va le vaisseau ? », « sors le train »…">
@@ -764,8 +769,9 @@
     <div class="voile" id="voile-liaison">
         <div class="voile-boite">
             <h2>Liaison COVAS interrompue</h2>
-            <p>L'interface n'arrive pas à joindre le backend sur <code data-v="adresse-ws"></code>.
-               Lance <code>main.py</code> : la connexion se rétablit toute seule.</p>
+            <p>L'interface n'arrive pas à joindre le COVAS sur <code data-v="adresse-ws"></code>.
+               Les boutons ne font rien tant que la liaison est coupée : elle se rétablit toute seule
+               dès que le COVAS répond (application relancée, port libéré…).</p>
             <div class="actions">
                 <button type="button" id="bouton-demo">Lancer la simulation</button>
             </div>
@@ -894,6 +900,29 @@
                         </div>
                         <div class="son-actions"><button type="button" id="son-tester-micro" aria-pressed="false">Tester le micro</button></div>
                         <p class="son-note" id="son-note-micro" role="status"></p>
+                        <label class="son-champ" title="Le COVAS ne réagit pas quand tu parles ? Baisse la sensibilité vers « voix faible ». Il réagit aux bruits ou au jeu ? Monte-la.">Détection de la voix
+                            <span class="son-volume">
+                                <input type="range" id="son-sensibilite" min="30" max="80" step="5" aria-describedby="son-sensibilite-aide">
+                                <b id="son-sensibilite-valeur"></b>
+                            </span>
+                            <small id="son-sensibilite-aide" class="son-aide">← entend une voix faible · seulement une voix nette →</small>
+                        </label>
+                        <label class="son-champ" title="Avec une touche, le COVAS n'écoute que pendant qu'elle est enfoncée, et sans dire « Covas » : idéal si tu parles sur Discord en jouant.">Parler au COVAS
+                            <select id="son-parler">
+                                <option value="">En disant « Covas » (écoute permanente)</option>
+                                <option value="f12">En maintenant F12</option>
+                                <option value="f11">En maintenant F11</option>
+                                <option value="f10">En maintenant F10</option>
+                                <option value="f9">En maintenant F9</option>
+                                <option value="insert">En maintenant Inser</option>
+                                <option value="pause">En maintenant Pause</option>
+                                <option value="verrnum">En maintenant Verr. num</option>
+                                <option value="souris4">En maintenant le bouton 4 de la souris</option>
+                                <option value="souris5">En maintenant le bouton 5 de la souris</option>
+                                <option value="ctrl droit">En maintenant Ctrl droit</option>
+                                <option value="alt droit">En maintenant Alt droit</option>
+                            </select>
+                        </label>
                     </section>
                 </div>
             </div>
