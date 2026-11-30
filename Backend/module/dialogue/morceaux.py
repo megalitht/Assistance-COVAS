@@ -100,7 +100,7 @@ _FIXES = {
     ],
     "Route": [
         ("RouteTracee", "Route tracée :"), ("MiParcours", "Mi-parcours."), ("IlReste", "Il reste"),
-        ("Saut", "saut."), ("Sauts", "sauts."),
+        ("Saut", "saut."), ("Sauts", "sauts."), ("AssezPour", "Assez de carburant pour"),
     ],
 }
 _GROUPES = {"Rapport": "Rapport d'avarie", "Modules": "Noms des modules", "Nombres": "Nombres",
@@ -216,7 +216,7 @@ def catalogue():
     for cle in MATERIAUX_VOIX:
         ajouter("NomsMateriaux", _id_materiau(cle), MATERIAUX[cle][2].lower(), "matériau d'ingénieur dont le stock se remplit")
     for nom, texte in _FIXES["Route"]:
-        ajouter("Route", _ident("Route", nom), texte, "« Route tracée : douze sauts. », « Il reste cinq sauts. »")
+        ajouter("Route", _ident("Route", nom), texte, "« Route tracée : douze sauts. », « Il reste cinq sauts. », « Assez de carburant pour huit sauts. »")
     return lignes
 
 
@@ -247,19 +247,24 @@ def _date(instant):
     return morceaux + [_ident("Heure", "Commandant"), PAUSE, _ident("Date", "Calendrier")]
 
 
+# Chaque recette reçoit l'instant et les nombres du moment (conversation.jouer) :
+# {"sauts": sauts restants sur la route, "autonomie": sauts possibles avec le carburant}
 RECETTES = {
-    "heure": lambda instant: _heure(instant),
-    "heure_nuit": lambda instant: _heure(instant, nuit=True),
-    "date": _date,
-    "position": lambda instant: [_ident("Position", "Ecran")],
-    "position_supercroisiere": lambda instant: [_ident("Position", "Supercroisiere")],
-    "position_pose": lambda instant: [_ident("Position", "Poses")],
-    "position_amarre": lambda instant: [_ident("Position", "Amarres")],
+    "heure": lambda instant, n: _heure(instant),
+    "heure_nuit": lambda instant, n: _heure(instant, nuit=True),
+    "date": lambda instant, n: _date(instant),
+    "position": lambda instant, n: [_ident("Position", "Ecran")],
+    "position_supercroisiere": lambda instant, n: [_ident("Position", "Supercroisiere")],
+    "position_pose": lambda instant, n: [_ident("Position", "Poses")],
+    "position_amarre": lambda instant, n: [_ident("Position", "Amarres")],
+    "sauts_restants": lambda instant, n: pour_route("sauts_restants", n.get("sauts") or 0) or [],
+    "autonomie": lambda instant, n: pour_autonomie(n.get("autonomie") or 0),
 }
 
 
-def recette(nom, instant):
-    return RECETTES[nom](instant)
+def recette(nom, instant, nombres=None):
+    """Morceaux d'une réplique « morceaux ». Liste vide : la phrase ne peut pas être dite."""
+    return RECETTES[nom](instant, nombres or {})
 
 
 def _entier(n):
@@ -318,6 +323,14 @@ def pour_route(annonce, sauts):
     if annonce == "mi_parcours":
         return [r("MiParcours"), PAUSE, r("IlReste"), *nombre]
     return [r("IlReste"), *nombre]
+
+
+def pour_autonomie(sauts):
+    """« Assez de carburant pour huit sauts. » Liste vide hors de 1 à 999."""
+    r = lambda nom: _ident("Route", nom)
+    if not 0 < sauts <= 999:
+        return []
+    return [r("AssezPour"), *_entier(sauts), r("Saut" if sauts == 1 else "Sauts")]
 
 
 def pour_donnees(annonce, montant_credits):

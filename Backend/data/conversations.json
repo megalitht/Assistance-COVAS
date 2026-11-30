@@ -409,7 +409,7 @@
         },
         "carburant": {
             "titre": "Carburant", "dossier": "Bord",
-            "questions": ["combien de carburant", "il reste combien de carburant", "il nous reste du carburant", "on a assez de carburant", "assez de carburant", "niveau de carburant", "le niveau de carburant", "état du carburant", "le carburant ça va", "on a du carburant", "reste du carburant", "le réservoir", "comment va le réservoir", "notre autonomie", "on a de l'essence", "il reste de l'essence"],
+            "questions": ["combien de carburant", "il reste combien de carburant", "il nous reste du carburant", "on a assez de carburant", "assez de carburant", "niveau de carburant", "le niveau de carburant", "état du carburant", "le carburant ça va", "on a du carburant", "reste du carburant", "le réservoir", "comment va le réservoir", "on a de l'essence", "il reste de l'essence"],
             "repliques": [
                 {"id": "CarburantMoyen1", "texte": "Le niveau est correct. Le détail est sur votre écran.", "ecran": "Carburant : {carburant} t sur {carburant_max} t ({carburant_pct})"},
                 {"id": "CarburantMoyen2", "texte": "On a de quoi faire quelques sauts. Gardez quand même un œil sur les étoiles écopables.", "ecran": "Carburant : {carburant} t sur {carburant_max} t ({carburant_pct})"},
@@ -430,9 +430,29 @@
                 {"voix": "aucune", "morceaux": "position_amarre", "si": ["position_connue", "amarre", "station_connue"], "priorite": 5, "texte": "Amarrés à {station}, dans le système {systeme}."}
             ]
         },
+        "sauts_restants": {
+            "titre": "Combien de sauts reste-t-il ?", "dossier": "Bord",
+            "questions": ["combien de sauts", "il reste combien de sauts", "il nous reste combien de sauts", "combien de sauts restants", "combien il reste de sauts", "combien il nous reste de sauts", "encore combien de sauts", "nombre de sauts", "le nombre de sauts restants", "les sauts restants"],
+            "mots": [["combien", "saut"], ["reste", "saut"], ["nombre", "saut"]],
+            "repliques": [
+                {"fichier": "data/son/Conversations/Bord/RouteAucune.wav", "texte": "Aucune route tracée, commandant. Choisissez une destination sur la carte de la galaxie."},
+                {"voix": "aucune", "morceaux": "sauts_restants", "si": ["route"], "texte": "Il reste {sauts_texte}.", "ecran": "{sauts_texte} jusqu'à {destination}"},
+                {"voix": "aucune", "morceaux": "sauts_restants", "si": ["route", "autonomie_courte"], "priorite": 6, "texte": "Il reste {sauts_texte}.", "ecran": "{sauts_texte} jusqu'à {destination} · carburant pour {autonomie_texte} seulement : écopez en route"}
+            ]
+        },
+        "autonomie": {
+            "titre": "Combien de sauts avec le carburant ?", "dossier": "Bord",
+            "questions": ["notre autonomie", "quelle autonomie", "quelle est notre autonomie", "on a quelle autonomie", "on peut faire combien de sauts", "combien de sauts on peut faire", "combien de sauts on peut encore faire", "carburant pour combien de sauts", "essence pour combien de sauts", "de quoi faire combien de sauts", "combien de sauts dans le réservoir", "combien de sauts avec le réservoir", "combien de sauts avec le carburant", "combien de sauts avec ce qui reste"],
+            "mots": [["saut", "carbur"], ["saut", "reservoir"], ["saut", "essence"], ["combien", "saut", "carbur"], ["combien", "saut", "reservoir"], ["combien", "saut", "essence"], ["combien", "saut", "plein"]],
+            "repliques": [
+                {"id": "AutonomieInconnue", "texte": "Je n'ai pas encore assez de relevés pour estimer notre autonomie, commandant. Le niveau du réservoir est à l'écran.", "ecran": "Carburant : {carburant} t sur {carburant_max} t ({carburant_pct})"},
+                {"voix": "aucune", "morceaux": "autonomie", "si": ["autonomie_connue"], "texte": "Assez de carburant pour {autonomie_texte}.", "ecran": "Carburant : {carburant} t sur {carburant_max} t ({carburant_pct}) · environ {autonomie_texte}"},
+                {"id": "CarburantCritique", "si": ["carburant_critique"], "priorite": 9, "texte": "Réservoir presque à sec, commandant ! Il faut écoper ou ravitailler, tout de suite.", "ecran": "Carburant : {carburant} t sur {carburant_max} t ({carburant_pct})"}
+            ]
+        },
         "route": {
             "titre": "La route", "dossier": "Bord",
-            "questions": ["combien de sauts", "il reste combien de sauts", "combien de sauts restants", "on arrive quand", "on arrive bientôt", "on est bientôt arrivé", "on est bientôt arrivés", "c'est encore loin", "encore loin", "on y est presque", "la route est longue", "il reste combien de temps", "on est arrivé", "on est arrivés"],
+            "questions": ["on arrive quand", "on arrive bientôt", "on est bientôt arrivé", "on est bientôt arrivés", "c'est encore loin", "encore loin", "on y est presque", "la route est longue", "il reste combien de temps", "on est arrivé", "on est arrivés"],
             "repliques": [
                 {"id": "RouteAucune", "texte": "Aucune route tracée, commandant. Choisissez une destination sur la carte de la galaxie."},
                 {"id": "Route1", "si": ["route"], "texte": "Encore quelques sauts. Le décompte exact est sur votre écran.", "ecran": "{sauts_texte} jusqu'à {destination}"},

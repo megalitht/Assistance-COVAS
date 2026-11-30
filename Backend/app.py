@@ -28,6 +28,9 @@ PORT_PAGE = 8766                          # serveur local de la page
 DOSSIER_PROFIL = os.path.join(DOSSIER_BACKEND, "data", "fenetre")   # profil WebView2 (préférences)
 JOURNAL = os.path.join(DOSSIER_BACKEND, "data", "covas.log")
 DELAI_FERMETURE = 5                       # secondes au plus pour fermer proprement
+# Nom réservé tant que l'application tourne : l'installateur d'une mise à jour attend qu'il disparaisse
+# (distribution/covas.iss, /ATTENDRE) avant de remplacer les fichiers
+VERROU_APPLICATION = "COVAS_Assistance_de_bord"
 
 sys.path.insert(0, DOSSIER_BACKEND)
 
@@ -228,6 +231,47 @@ class Api:
         except OSError as erreur:
             return {"erreur": f"rapport impossible à ouvrir ({erreur})"}
 
+    # --- Mises à jour (écran d'accueil) : voir module/mise_a_jour.py -----------
+    def maj_verifier(self, forcer=False):
+        """Au lancement (forcer=False) : seulement si config.toml le permet. Bouton de l'accueil : toujours."""
+        from module import config, mise_a_jour
+        if not forcer and not config.valeur("mises_a_jour", "verifier"):
+            locale = mise_a_jour.version_locale()
+            return {"etat": "coupe" if locale else "sources",
+                    "version_locale_lisible": mise_a_jour.lisible(locale["version"]) if locale else None}
+        return mise_a_jour.verifier(forcer=bool(forcer))
+
+    def maj_ignorer(self, version):
+        from module import mise_a_jour
+        return mise_a_jour.ignorer(version)
+
+    def maj_telecharger(self):
+        from module import mise_a_jour
+        return mise_a_jour.TELECHARGEMENT.demarrer()
+
+    def maj_progression(self):
+        from module import mise_a_jour
+        return mise_a_jour.TELECHARGEMENT.progression()
+
+    def maj_annuler(self):
+        from module import mise_a_jour
+        return mise_a_jour.TELECHARGEMENT.annuler()
+
+    def maj_installer(self):
+        """Lance l'installateur puis ferme le COVAS : l'installateur le rouvrira."""
+        from module import mise_a_jour
+        resultat = mise_a_jour.installer()
+        if resultat.get("ok"):
+            self.quitter()
+        return resultat
+
+    def maj_page(self):
+        """Ouvre la page de téléchargement dans le navigateur."""
+        import webbrowser
+        from module import mise_a_jour
+        webbrowser.open(mise_a_jour.PAGE)
+        return {"ok": True}
+
     def installer_plan(self, identifiant, contenu):
         """Bouton de l'atelier : remplace le plan du vaisseau (l'ancien est mis de côté)."""
         try:
@@ -330,6 +374,14 @@ def _ramener_fenetre_existante():
     return True
 
 
+def _reserver_nom():
+    """Signale aux installateurs que le COVAS tourne (libéré par Windows à la fermeture)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    return ctypes.windll.kernel32.CreateMutexW(None, False, VERROU_APPLICATION)
+
+
 def _ouvrir_journal():
     """Pas de console : les problèmes (et les erreurs imprévues des threads) vont dans data/covas.log."""
     os.makedirs(os.path.dirname(JOURNAL), exist_ok=True)
@@ -345,6 +397,7 @@ def lancer():
     if _ramener_fenetre_existante():
         return
     _ouvrir_journal()
+    verrou = _reserver_nom()      # noqa: F841  (gardé jusqu'à la fin du programme)
     _vider_cache_page()
     api = Api()
     # Servie en http (et non en file://) : WebView2 garde ainsi le « ?app » de l'adresse.

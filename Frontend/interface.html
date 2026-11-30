@@ -809,7 +809,34 @@
             <p class="accueil-etat" id="accueil-etat" data-v="accueil-etat">Système en veille</p>
             <ol class="accueil-sequence" id="accueil-sequence" aria-live="polite"></ol>
         </div>
+        <!-- Version installée et mises à jour (mise_a_jour.js) : application installée seulement -->
+        <div class="accueil-maj" id="accueil-maj" hidden>
+            <span data-v="maj-version"></span>
+            <button type="button" id="maj-rechercher" aria-haspopup="dialog">Rechercher une mise à jour</button>
+            <span class="accueil-maj-statut" data-v="maj-statut" role="status"></span>
+        </div>
     </div>
+
+    <!-- ================= MISE À JOUR (mise_a_jour.js) ================= -->
+    <dialog class="fenetre-info fenetre-maj" id="fenetre-maj" aria-labelledby="maj-titre">
+        <h2 id="maj-titre">Mise à jour disponible</h2>
+        <p class="maj-versions">Installée : <b data-v="maj-locale"></b> <span aria-hidden="true">→</span> nouvelle : <b data-v="maj-nouvelle"></b></p>
+        <p class="sous-titre" data-v="maj-genre"></p>
+        <h3 id="maj-titre-nouveautes">Nouveautés</h3>
+        <ul class="maj-nouveautes" id="maj-nouveautes"></ul>
+        <div class="maj-progression" id="maj-progression" hidden>
+            <progress id="maj-barre" max="1" value="0" aria-label="Avancement du téléchargement"></progress>
+            <p data-v="maj-avancement" role="status"></p>
+        </div>
+        <p class="maj-erreur" data-v="maj-erreur" role="alert"></p>
+        <div class="maj-boutons">
+            <button type="button" id="maj-ignorer">Ignorer cette version</button>
+            <button type="button" id="maj-plus-tard">Plus tard</button>
+            <button type="button" id="maj-annuler" hidden>Annuler</button>
+            <button type="button" id="maj-page" hidden>Ouvrir la page de téléchargement</button>
+            <button type="button" class="principal" id="maj-oui">Mettre à jour</button>
+        </div>
+    </dialog>
 
     <!-- ================= RÉGLAGES (icône d'engrenage) : voir reglages.js ================= -->
     <dialog class="fenetre-reglages" id="fenetre-reglages" aria-labelledby="reglages-titre">
@@ -1035,6 +1062,7 @@
     <script src="reglages.js"></script>
     <script src="second_ecran.js"></script>
     <script src="externe.js"></script>
+    <script src="mise_a_jour.js"></script>
     <script src="interface.js"></script>
 </body>
 </html>

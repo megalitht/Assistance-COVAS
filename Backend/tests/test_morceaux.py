@@ -59,6 +59,23 @@ class Textes(unittest.TestCase):
             self.assertLessEqual(set(morceaux.recette("date", jour)) - {None}, connus)
             jour += timedelta(days=1)
 
+    def test_sauts_dits_en_morceaux(self):
+        connus = {l["id"] for l in morceaux.catalogue()}
+        instant = datetime(2026, 1, 1)
+        nom = lambda i: os.path.basename(i)
+        for n in range(1, 1000):
+            for recette, cle in (("sauts_restants", "sauts"), ("autonomie", "autonomie")):
+                ids = morceaux.recette(recette, instant, {cle: n})
+                self.assertTrue(ids)
+                self.assertLessEqual(set(ids), connus)
+        self.assertEqual([nom(i) for i in morceaux.recette("sauts_restants", instant, {"sauts": 7})],
+                         ["IlReste.mp3", "007.mp3", "Sauts.mp3"])
+        self.assertEqual([nom(i) for i in morceaux.recette("autonomie", instant, {"autonomie": 1})],
+                         ["AssezPour.mp3", "001.mp3", "Saut.mp3"])
+        for vide in ({}, {"sauts": 0, "autonomie": None}):
+            self.assertEqual(morceaux.recette("sauts_restants", instant, vide), [])
+            self.assertEqual(morceaux.recette("autonomie", instant, vide), [])
+
     def test_tous_les_rapports_existent(self):
         connus = {l["id"] for l in morceaux.catalogue()}
         noms = list(avaries.NOMS_MODULES) + ["int_truc_inconnu"]
@@ -84,7 +101,7 @@ class Textes(unittest.TestCase):
         conversation.charger()
         self.assertEqual(conversation._contenu["erreurs"], [])
         sans_voix = [r for r in conversation._contenu["repliques"] if r.get("voix") == "aucune"]
-        self.assertEqual(len(sans_voix), 7)
+        self.assertEqual(len(sans_voix), 10)
         self.assertTrue(all(r.get("morceaux") in morceaux.RECETTES for r in sans_voix))
 
 

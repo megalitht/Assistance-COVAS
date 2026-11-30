@@ -956,6 +956,32 @@ body[data-app] .accueil { display: grid; }
 .accueil-icone { width: 4.2rem; height: 4.2rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 0.5rem var(--lueur)); }
 .accueil-libelle { font-size: 1.1rem; letter-spacing: 0.32em; margin-right: -0.32em; text-transform: uppercase; color: var(--creme); }
 
+/* Version installée et « Rechercher une mise à jour » (mise_a_jour.js) */
+.accueil-maj { position: absolute; bottom: 1.2rem; left: 0; right: 0; display: flex; justify-content: center; align-items: baseline; gap: 0.9rem; font-size: 0.8rem; letter-spacing: 0.08em; color: var(--eteint); }
+.accueil-maj button { font: inherit; letter-spacing: inherit; color: var(--marron-3); background: none; border: 0; border-bottom: 1px dotted currentColor; padding: 0.2rem 0; cursor: pointer; }
+.accueil-maj button:hover, .accueil-maj button:focus-visible { color: var(--ambre); outline: none; }
+.accueil-maj button:disabled { cursor: default; opacity: 0.6; }
+.accueil-maj-statut { color: var(--ambre); }
+
+/* Fenêtre de mise à jour */
+.fenetre-maj { width: min(38rem, 94vw); }
+.maj-versions { margin: 0.8rem 0 0.3rem; color: var(--creme); }
+.maj-versions b { font-weight: 400; color: var(--ambre); }
+.maj-nouveautes { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; color: var(--creme); line-height: 1.4; }
+.maj-progression { margin-top: 1rem; display: grid; gap: 0.4rem; }
+.maj-progression progress { width: 100%; height: 0.7rem; appearance: none; border: 1px solid var(--trait); background: var(--marron-1); }
+.maj-progression progress::-webkit-progress-bar { background: var(--marron-1); }
+.maj-progression progress::-webkit-progress-value { background: var(--accent); box-shadow: 0 0 0.5rem var(--lueur); }
+.maj-progression p { margin: 0; font-size: 0.85rem; color: var(--ambre); }
+.maj-erreur { margin: 0.8rem 0 0; color: var(--rouge); line-height: 1.4; }
+.maj-erreur:empty { display: none; }
+.maj-boutons { margin-top: 1.2rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem; }
+.maj-boutons button { min-height: 2.6rem; padding: 0 1rem; font: inherit; color: var(--creme); background: var(--accent-doux); border: 1px solid var(--trait); cursor: pointer; }
+.maj-boutons button:hover { background: var(--accent); color: var(--noir); }
+.maj-boutons button:focus-visible { outline: 2px solid var(--creme); outline-offset: 1px; }
+.maj-boutons .principal { color: var(--noir); background: var(--accent); }
+.maj-boutons #maj-ignorer { margin-right: auto; }
+
 .accueil-etat { margin-top: 1.6rem; font-size: 0.85rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--eteint); }
 .accueil-sequence {
     display: grid;

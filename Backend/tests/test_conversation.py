@@ -167,6 +167,37 @@ class Contextes(Base):
             self.assertEqual(conversation.texte_de(heure.replique, etat())[0],
                              "Il est 7 heures 30, commandant.")
 
+    def test_sauts_restants_dits_en_nombre(self):
+        route = {"etapes": [{"systeme": s} for s in "Sol A B C D E F G H".split()], "indice_actuel": 1}
+        e = etat(position={"systeme": "A"}, route=route)
+        for phrase in ("Covas il nous reste combien de sauts", "Covas combien de sauts avant d'arriver",
+                       "Covas il reste combien de sauts à faire", "Covas combien il reste de sauts"):
+            d = decider(phrase, e)
+            self.assertEqual(d.sujet, "sauts_restants", phrase)
+            self.assertEqual(conversation.texte_de(d.replique, e)[0], "Il reste 7 sauts.")
+        aucune = decider("Covas il reste combien de sauts", etat())
+        self.assertIn("Aucune route", conversation.texte_de(aucune.replique, etat())[0])
+        self.assertEqual(decider("Covas c'est encore loin", e).sujet, "route")
+        self.assertEqual(decider("Covas enchaîne les sauts", e).type, "commande")
+
+    def test_sauts_possibles_avec_le_carburant(self):
+        e = etat(carburant={"sauts": 4}, status={"carburant": 12.0}, vaisseau={"carburant_max": 32})
+        for phrase in ("Covas combien de sauts avec le carburant", "Covas notre autonomie",
+                       "Covas il nous reste du carburant pour combien de sauts",
+                       "Covas il reste combien de sauts dans le réservoir",
+                       "Covas on peut faire combien de sauts"):
+            d = decider(phrase, e)
+            self.assertEqual(d.sujet, "autonomie", phrase)
+            self.assertEqual(conversation.texte_de(d.replique, e)[0], "Assez de carburant pour 4 sauts.")
+        self.assertEqual(decider("Covas notre autonomie", etat()).replique["id"], "AutonomieInconnue")
+        self.assertEqual(decider("Covas combien de carburant", e).sujet, "carburant")
+
+    def test_route_plus_longue_que_le_carburant(self):
+        route = {"etapes": [{"systeme": s} for s in "A B C D E F G".split()], "indice_actuel": 0}
+        e = etat(position={"systeme": "A"}, route=route, carburant={"sauts": 2})
+        d = decider("Covas il reste combien de sauts", e)
+        self.assertIn("carburant pour 2 sauts seulement", conversation.texte_de(d.replique, e)[1])
+
     def test_pas_deux_fois_la_meme(self):
         vues = [decider("Covas raconte une blague").replique["id"] for _ in range(6)]
         self.assertTrue(all(a != b for a, b in zip(vues, vues[1:])))

@@ -42,6 +42,7 @@
     "date": ["date", "jour", "quel jour", "annee", "mois"],
     "carburant": ["carburant*", "essence", "fuel", "reservoir*", "hydrogene"],
     "reste": ["reste*", "niveau", "assez", "suffisamment", "combien", "jauge"],
+    "saut": ["saut", "sauts"],
     "position": ["ou sommes nous", "ou on est", "on est ou", "ou est ce qu on est", "ou nous sommes",
                  "ou je suis", "ou se trouve t on", "ou est on", "on se trouve ou", "position",
                  "localisation", "quel systeme", "dans quel systeme", "on est dans quel"],
@@ -74,6 +75,9 @@
      "sauf": ["tout a l heure", "de bonne heure", "a l heure", "heure d arrivee", "kilometres heure",
               "km heure", "par heure", "l heure de pointe"]},
     {"sujet": "date", "jetons": [["date"], ["demande", "question"]]},
+    {"sujet": "autonomie", "jetons": [["saut"], ["carburant"], ["reste", "demande", "question"]],
+     "sauf": ["fais le plein"]},
+    {"sujet": "sauts_restants", "jetons": [["saut"], ["reste"]], "sauf_jetons": ["carburant"]},
     {"sujet": "carburant", "jetons": [["carburant"], ["reste", "demande", "question"]],
      "sauf": ["plus de carburant", "fais le plein", "fuel rat"]},
     {"sujet": "ou_sommes_nous", "jetons": [["position"]]}

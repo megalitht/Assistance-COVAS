@@ -123,6 +123,20 @@ SI ÇA NE MARCHE PAS
       %LOCALAPPDATA%\Programs\COVAS\Backend\data
 
 
+MISES À JOUR
+------------
+Quand une nouvelle version du COVAS sort, il te le propose tout seul au lancement,
+sur l'écran d'accueil : « Mettre à jour », « Plus tard » ou « Ignorer cette version ».
+Rien n'est installé sans ton accord. « Mettre à jour » télécharge la nouvelle version
+(en général une centaine de Mo), vérifie qu'elle est intacte, puis le COVAS se ferme
+et se rouvre tout seul. Tes réglages, ta version (RTX, GTX ou Alertes) et tes
+réglages de voix sont gardés. En bas de l'écran d'accueil : la version installée et
+« Rechercher une mise à jour ». Pour ne plus être prévenu au lancement : section
+[mises_a_jour] de config.toml, verifier = false.
+Si tu as installé le COVAS avant le 30/11/2026, installe une dernière fois la nouvelle
+version à la main : les suivantes arriveront toutes seules.
+
+
 TÉLÉPHONE EN SECOND ÉCRAN (facultatif)
 --------------------------------------
 Le fichier config.toml (dans le même dossier que covas.log, créé au premier

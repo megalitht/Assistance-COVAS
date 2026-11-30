@@ -136,6 +136,13 @@ cache_heures = 12         # durée pendant laquelle une fiche EDSM est gardée s
 inara_cle = ""
 inara_commandant = ""     # vide : le nom du commandant du jeu
 """,
+    "mises_a_jour": """\
+[mises_a_jour]
+# Au lancement de l'application, le COVAS regarde sur GitHub si une nouvelle version existe et
+# propose de l'installer (Mettre à jour / Plus tard / Ignorer cette version). Rien n'est
+# installé sans ton accord. Seul le numéro de version est demandé : rien de ce PC n'est envoyé.
+verifier = true           # false : plus de recherche au lancement (le bouton de l'accueil reste)
+""",
 }
 
 DEFAUTS = {}

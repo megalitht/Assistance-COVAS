@@ -2,7 +2,7 @@
 
 *Fichier généré par `python -m module.dialogue.conversation --script` (depuis `Backend/`) à partir de `data/conversations.json` : modifie le JSON, pas ce fichier.*
 
-**273 fichiers à enregistrer** — 155 déjà faits ✅, 118 à faire ⬜.
+**274 fichiers à enregistrer** — 156 déjà faits ✅, 118 à faire ⬜.
 
 Le plus simple : `STUDIO VOCAL.bat` (à la racine) liste ces phrases, transforme ta voix en voix du COVAS et range chaque fichier au bon endroit. Sinon, enregistre chaque phrase et range le fichier `.wav` au chemin indiqué (dans `Backend/`). Tant qu'un fichier manque, la phrase est seulement affichée à l'écran.
 
@@ -359,9 +359,26 @@ Le plus simple : `STUDIO VOCAL.bat` (à la racine) liste ces phrases, transforme
 |---|---|---|---|
 | ✅ | toujours | `data/son/Conversations/Bord/PositionInconnue.wav` | Le jeu ne m'a encore rien transmis, commandant. Je suis aussi perdue que vous. |
 
+### Combien de sauts reste-t-il ? (`sauts_restants`)
+
+*Questions :* « combien de sauts », « il reste combien de sauts », « il nous reste combien de sauts », « combien de sauts restants », « combien il reste de sauts », « combien il nous reste de sauts », « encore combien de sauts », « nombre de sauts », « le nombre de sauts restants », « les sauts restants », toute phrase avec « combien » + « saut », toute phrase avec « reste » + « saut », toute phrase avec « nombre » + « saut »
+
+| | Contexte | Fichier | Phrase à dire |
+|---|---|---|---|
+| ⬜ | toujours | `data/son/Conversations/Bord/RouteAucune.wav` | Aucune route tracée, commandant. Choisissez une destination sur la carte de la galaxie. |
+
+### Combien de sauts avec le carburant ? (`autonomie`)
+
+*Questions :* « notre autonomie », « quelle autonomie », « quelle est notre autonomie », « on a quelle autonomie », « on peut faire combien de sauts », « combien de sauts on peut faire », « combien de sauts on peut encore faire », « carburant pour combien de sauts », « essence pour combien de sauts », « de quoi faire combien de sauts », toute phrase avec « saut » + « carbur », toute phrase avec « saut » + « reservoir », toute phrase avec « saut » + « essence », toute phrase avec « combien » + « saut » + « carbur », toute phrase avec « combien » + « saut » + « reservoir », toute phrase avec « combien » + « saut » + « essence », toute phrase avec « combien » + « saut » + « plein »
+
+| | Contexte | Fichier | Phrase à dire |
+|---|---|---|---|
+| ⬜ | toujours | `data/son/Conversations/Bord/AutonomieInconnue.wav` | Je n'ai pas encore assez de relevés pour estimer notre autonomie, commandant. Le niveau du réservoir est à l'écran. |
+| ✅ | carburant sous le seuil critique | `data/son/Conversations/Bord/CarburantCritique.wav` | Réservoir presque à sec, commandant ! Il faut écoper ou ravitailler, tout de suite. |
+
 ### La route (`route`)
 
-*Questions :* « combien de sauts », « il reste combien de sauts », « combien de sauts restants », « on arrive quand », « on arrive bientôt », « on est bientôt arrivé », « on est bientôt arrivés », « c'est encore loin », « encore loin », « on y est presque »
+*Questions :* « on arrive quand », « on arrive bientôt », « on est bientôt arrivé », « on est bientôt arrivés », « c'est encore loin », « encore loin », « on y est presque », « la route est longue », « il reste combien de temps », « on est arrivé »
 
 | | Contexte | Fichier | Phrase à dire |
 |---|---|---|---|
@@ -878,3 +895,6 @@ Leur texte change à chaque fois (heure, système...).
 | système connu · en supercroisière | En supercroisière dans le système {systeme}, commandant. |
 | système connu · posé sur une planète · astre connu | Posés sur {corps}, dans le système {systeme}. |
 | système connu · amarré à une station · station connue | Amarrés à {station}, dans le système {systeme}. |
+| route tracée | Il reste {sauts_texte}. |
+| route tracée · pas assez de carburant pour finir la route | Il reste {sauts_texte}. |
+| sauts possibles avec le carburant connus | Assez de carburant pour {autonomie_texte}. |

@@ -2,8 +2,8 @@
 construire_application.py — Fabrique l'application COVAS à partager : Application/COVAS/COVAS.exe
 
     CONSTRUIRE APPLICATION.bat           (à la racine du projet)
-    CONSTRUIRE APPLICATION.bat --installateur   (+ les trois installateurs, à envoyer)
-    CONSTRUIRE APPLICATION.bat --installateur --edition gtx    (un seul : rtx, gtx ou alertes)
+    CONSTRUIRE APPLICATION.bat --installateur   (+ les installateurs et la mise à jour, à publier)
+    CONSTRUIRE APPLICATION.bat --installateur --edition gtx    (un seul : rtx, gtx, alertes ou maj)
     CONSTRUIRE APPLICATION.bat --zip            (+ Application/COVAS.zip)
 
 Trois installateurs (distribution/covas.iss, Inno Setup 6), un par version (module/edition.py) :
@@ -14,6 +14,16 @@ Trois installateurs (distribution/covas.iss, Inno Setup 6), un par version (modu
   « Installer COVAS Alertes.exe » sans reconnaissance vocale : alertes, interface et boutons.
 Les bibliothèques NVIDIA ne sont installées que si une carte NVIDIA est détectée. Les trois versions
 s'installent au même endroit : en lancer une autre remplace la précédente (réglages gardés).
+
+Mises à jour (Backend/module/mise_a_jour.py) : chaque construction reçoit un numéro de version (date et
+heure : 2026.12.05.1430), écrit dans Backend/data/version.json avec l'empreinte du « socle » (modèles
+vocaux et bibliothèques NVIDIA). --installateur fabrique en plus :
+  « COVAS-mise-a-jour.exe »       mise à jour légère (~0,1 Go) d'un COVAS déjà installé, sans le socle ;
+  « covas-version.json »          version, socle, nouveautés (distribution/NOUVEAUTES.txt), taille et
+                                  empreinte SHA-256 de chaque fichier.
+Publier une version = créer une publication sur GitHub (Releases) et y joindre TOUS ces fichiers :
+les COVAS installés la trouvent au lancement et proposent de se mettre à jour. Si le socle n'a pas
+changé, ils ne téléchargent que COVAS-mise-a-jour.exe ; sinon l'installateur complet de leur version.
 
 Besoin : PyInstaller dans .venv (pip install pyinstaller). Le dossier produit ne demande rien
 d'installé chez la personne qui le reçoit : Python, les bibliothèques, les modèles vocaux et les
@@ -26,8 +36,10 @@ N'y vont PAS : les données personnelles (config.toml avec PIN et clé Inara, su
 de l'interface, journaux, profil de la fenêtre), les prises brutes du studio vocal, les tests,
 les anciens plans de vaisseaux.
 """
+import hashlib
 import json
-from datetime import date
+from datetime import datetime
+import glob
 import os
 import shutil
 import subprocess
@@ -46,6 +58,10 @@ CONTENU = os.path.join(APPLI, "Backend")        # dossier interne de PyInstaller
 DONNEES = ["barks.json", "conversations.json", "jetons.json", "exobiologie.json", "SCRIPT_VOIX.md",
            "SCRIPT_CONVERSATIONS.md", "son", os.path.join("studio", "originaux.json")]
 LISEZ_MOI = "LISEZ-MOI.txt"
+NOUVEAUTES = os.path.join(ICI, "NOUVEAUTES.txt")
+VERSION = os.path.join(CONTENU, "data", "version.json")     # lu par Backend/module/mise_a_jour.py
+VERSION_PUBLIEE = os.path.join(SORTIE, "covas-version.json")  # à joindre à la publication GitHub
+MISE_A_JOUR = "COVAS-mise-a-jour.exe"
 MODELES = ["modele_vocal_turbo", "modele_vocal_fr"]
 NVIDIA = ["cublas", "cudnn", "cuda_nvrtc"]       # bibliothèques de Whisper sur carte graphique
 NVIDIA_INUTILES = {"nvblas64_12.dll"}
@@ -143,14 +159,107 @@ def _iscc():
     raise SystemExit("Inno Setup 6 introuvable : winget install JRSoftware.InnoSetup")
 
 
-EDITIONS = {"rtx": "RTX", "gtx": "GTX", "alertes": "Alertes"}      # voir module/edition.py
+EDITIONS = {"rtx": "RTX", "gtx": "GTX", "alertes": "Alertes",       # voir module/edition.py
+            "maj": "Mise à jour"}                                    # mise à jour légère
+
+
+# =====================================================================
+#  VERSION ET MISES À JOUR
+# =====================================================================
+def socle():
+    """Empreinte de ce que la mise à jour légère ne contient pas (modèles vocaux, bibliothèques
+    NVIDIA) : noms et tailles des fichiers. Si elle change, il faut l'installateur complet."""
+    h = hashlib.sha256()
+    for dossier in [os.path.join(CONTENU, "module", nom) for nom in MODELES] + [os.path.join(CONTENU, "nvidia")]:
+        for racine, _, noms in sorted(os.walk(dossier)):
+            for nom in sorted(noms):
+                chemin = os.path.join(racine, nom)
+                relatif = os.path.relpath(chemin, CONTENU).replace(os.sep, "/")
+                h.update(f"{relatif}:{os.path.getsize(chemin)}\n".encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def ecrire_version():
+    """Numéro de version de cette construction (date et heure) : Backend/data/version.json."""
+    version = {"version": datetime.now().strftime("%Y.%m.%d.%H%M"), "socle": socle()}
+    with open(VERSION, "w", encoding="utf-8") as f:
+        json.dump(version, f, ensure_ascii=False)
+        f.write("\n")
+    return version
+
+
+def lire_version():
+    try:
+        with open(VERSION, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return ecrire_version()          # application construite avant les mises à jour
+
+
+def nouveautes():
+    """Lignes « - ... » de distribution/NOUVEAUTES.txt (montrées dans la fenêtre de mise à jour)."""
+    try:
+        with open(NOUVEAUTES, encoding="utf-8") as f:
+            return [l[2:].strip() for l in f if l.startswith("- ") and l[2:].strip()]
+    except OSError:
+        return []
+
+
+def _empreinte(chemin):
+    h = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def _decrire(chemin):
+    return {"nom": os.path.basename(chemin), "taille": os.path.getsize(chemin), "sha256": _empreinte(chemin)}
+
+
+def fichiers_installateur(edition):
+    """L'installateur et ses morceaux .bin (version RTX) fabriqués avec lui."""
+    if edition == "maj":
+        return [os.path.join(SORTIE, MISE_A_JOUR)]
+    exe = os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}.exe")
+    morceaux = sorted(glob.glob(os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}-*.bin")),
+                      key=lambda c: int(c.rsplit("-", 1)[1].split(".")[0]))
+    # Un morceau laissé par une construction plus ancienne n'en fait pas partie
+    morceaux = [m for m in morceaux if abs(os.path.getmtime(m) - os.path.getmtime(exe)) < 3600]
+    return [exe, *morceaux]
+
+
+def publier_version(editions):
+    """Application/covas-version.json : à joindre à la publication GitHub avec les installateurs.
+    Les éditions fabriquées lors d'une construction précédente de la même version sont gardées."""
+    version = lire_version()
+    publie = {}
+    try:
+        with open(VERSION_PUBLIEE, encoding="utf-8") as f:
+            ancien = json.load(f)
+        if ancien.get("version") == version["version"]:
+            publie = ancien
+    except (OSError, ValueError):
+        pass
+    publie.update(version, nouveautes=nouveautes())
+    publie.setdefault("complete", {})
+    for edition in editions:
+        decrits = [_decrire(c) for c in fichiers_installateur(edition)]
+        if edition == "maj":
+            publie["legere"] = decrits
+        else:
+            publie["complete"][edition] = decrits
+    with open(VERSION_PUBLIEE, "w", encoding="utf-8") as f:
+        json.dump(publie, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return publie
 
 
 def installateur(edition):
-    subprocess.run([_iscc(), f"/DSource={APPLI}", f"/DVersion={date.today():%Y.%m.%d}",
+    subprocess.run([_iscc(), f"/DSource={APPLI}", f"/DVersion={lire_version()['version']}",
                     f"/DEdition={edition}", f"/DNomEdition={EDITIONS[edition]}",
                     os.path.join(ICI, "covas.iss")], check=True)
-    return os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}.exe")
+    return fichiers_installateur(edition)[0]
 
 
 def editions_demandees(arguments):
@@ -161,7 +270,7 @@ def editions_demandees(arguments):
             choisies += arguments[i + 1].lower().split(",")
     inconnues = [e for e in choisies if e not in EDITIONS]
     if inconnues:
-        raise SystemExit(f"Édition inconnue : {', '.join(inconnues)} (rtx, gtx ou alertes)")
+        raise SystemExit(f"Édition inconnue : {', '.join(inconnues)} (rtx, gtx, alertes ou maj)")
     return choisies or list(EDITIONS)
 
 
@@ -175,11 +284,23 @@ if __name__ == "__main__":
             shutil.rmtree(APPLI)
         pyinstaller()
         fichiers()
+        ecrire_version()
     _copier(os.path.join(ICI, LISEZ_MOI), os.path.join(APPLI, LISEZ_MOI))
-    print(f"\nApplication prête : {APPLI}  ({taille(APPLI) / 1e9:.1f} Go)")
+    print(f"\nApplication prête : {APPLI}  ({taille(APPLI) / 1e9:.1f} Go)"
+          f"  version {lire_version()['version']}")
     if "--installateur" in sys.argv:
-        for edition in editions_demandees(sys.argv):
+        editions = editions_demandees(sys.argv)
+        for edition in editions:
             chemin = installateur(edition)
             print(f"Installateur : {chemin}  ({os.path.getsize(chemin) / 1e9:.2f} Go)")
+        publie = publier_version(editions)
+        print(f"\nVersion {publie['version']} : publie sur GitHub (Releases > Draft a new release, "
+              f"étiquette v{publie['version']}) ces fichiers de {SORTIE} :")
+        for decrits in [publie.get("legere") or [], *publie["complete"].values()]:
+            for fichier in decrits:
+                print(f"  {fichier['nom']}  ({fichier['taille'] / 1e9:.2f} Go)")
+        print(f"  {os.path.basename(VERSION_PUBLIEE)}")
+        if not publie["nouveautes"]:
+            print("Aucune nouveauté dans distribution/NOUVEAUTES.txt : la fenêtre de mise à jour n'en montrera pas.")
     if "--zip" in sys.argv:
         print(f"Archive : {archiver()}")

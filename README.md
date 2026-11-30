@@ -114,6 +114,16 @@ Fabrique `Application/COVAS/COVAS.exe` puis trois installateurs (`distribution/c
 
 `--edition gtx` n'en fabrique qu'un. La version installée est écrite dans `data/edition.json` (`module/edition.py`) ; les bibliothèques NVIDIA ne sont copiées que pour une carte NVIDIA utilisable. Le mode d'emploi pour les joueurs est `distribution/LISEZ-MOI.txt`.
 
+### Publier une mise à jour
+
+Les COVAS installés regardent au lancement la dernière publication GitHub (Releases) et proposent de se mettre à jour : **Mettre à jour / Plus tard / Ignorer cette version** (`Backend/module/mise_a_jour.py`, `Frontend/mise_a_jour.js`). Rien n'est installé sans l'accord du joueur, et chaque fichier est vérifié (taille et empreinte SHA-256) avant d'être lancé.
+
+1. Écris les nouveautés dans `distribution/NOUVEAUTES.txt` (lignes « - … », montrées dans la fenêtre).
+2. `"CONSTRUIRE APPLICATION.bat" --installateur` : en plus des trois installateurs, il fabrique `COVAS-mise-a-jour.exe` (mise à jour légère, ~0,1 Go : tout sauf les modèles vocaux et NVIDIA) et `covas-version.json`. Le numéro de version est la date et l'heure de construction (`2026.12.05.1430`).
+3. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version, et joins **tous** les fichiers listés à la fin de la construction, `covas-version.json` compris.
+
+Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
+
 ### Studio vocal seul
 
 **`STUDIO VOCAL.bat`** ouvre le studio dans sa propre fenêtre. Pendant que le studio est ouvert, l'écoute du COVAS est en pause.

@@ -128,6 +128,11 @@ def _sauts_restants(etat):
     return (route.get("prochain") or {}).get("sauts_restants") or len(etapes) - 1
 
 
+def _autonomie(etat):
+    """Sauts possibles avec le carburant à bord (module/jeu/carburant.py), ou None."""
+    return _nombre(_section(etat, "carburant").get("sauts"))
+
+
 def _credits(etat):
     credits = _nombre(_section(etat, "status").get("credits"))
     return credits if credits is not None else _nombre(_section(etat, "commandant").get("credits"))
@@ -252,6 +257,9 @@ CONDITIONS = {
     "route": (lambda e, p: _sauts_restants(e) > 0, "route tracée"),
     "dernier_saut": (lambda e, p: _sauts_restants(e) == 1, "un seul saut restant"),
     "route_longue": (lambda e, p: _sauts_restants(e) >= 10, "10 sauts ou plus restants"),
+    "autonomie_connue": (lambda e, p: (_autonomie(e) or 0) > 0, "sauts possibles avec le carburant connus"),
+    "autonomie_courte": (lambda e, p: _autonomie(e) is not None and _sauts_restants(e) > _autonomie(e),
+                         "pas assez de carburant pour finir la route"),
     "cible": (lambda e, p: bool(_cible(e).get("verrouillee")), "cible verrouillée"),
     "cible_recherchee": (lambda e, p: _cible(e).get("statut") == "Wanted", "cible recherchée"),
     "cible_dangereuse": (lambda e, p: _cible(e).get("rang") in ("Dangerous", "Deadly", "Elite"),
@@ -366,6 +374,7 @@ def valeurs(etat):
     carburant = _nombre(status.get("carburant"))
     credits = _credits(etat)
     sauts = _sauts_restants(etat)
+    autonomie = _autonomie(etat)
     coque = _coque(etat)
     etapes = route.get("etapes") or []
     explo, tableau = _section(etat, "exploration"), _section(etat, "chasse")
@@ -396,6 +405,8 @@ def valeurs(etat):
         "credits": _format_nombre(credits) + " cr" if credits is not None else None,
         "sauts": str(sauts) if sauts else None,
         "sauts_texte": f"{sauts} saut{'s' if sauts > 1 else ''}" if sauts else None,
+        "autonomie": str(autonomie) if autonomie is not None else None,
+        "autonomie_texte": f"{autonomie} saut{'s' if autonomie > 1 else ''}" if autonomie else None,
         "destination": etapes[-1].get("systeme") if etapes else None,
         "cible_vaisseau": cible.get("vaisseau"),
         "cible_pilote": cible.get("pilote"),
@@ -918,9 +929,10 @@ async def jouer(replique, etat, *, dire, afficher, commander=None, profondeur=0)
         _memoire["paroles"].append((time.monotonic(), _normaliser_question(texte)))
         await afficher(texte, detail)
         chemin = chemin_enregistrement(replique)
-        if not chemin and replique.get("morceaux"):     # heure, date, position : morceaux du studio
+        if not chemin and replique.get("morceaux"):     # heure, date, sauts : morceaux du studio
+            nombres = {"sauts": _sauts_restants(etat), "autonomie": _autonomie(etat)}
             chemin = await asyncio.to_thread(
-                morceaux.assembler, morceaux.recette(replique["morceaux"], _maintenant()))
+                morceaux.assembler, morceaux.recette(replique["morceaux"], _maintenant(), nombres))
         if chemin:
             await dire(chemin)
     elif detail:
