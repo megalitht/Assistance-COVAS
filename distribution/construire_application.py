@@ -242,7 +242,7 @@ def _decrire(chemin):
 
 
 def fichiers_installateur(edition):
-    """L'installateur et ses morceaux .bin (version RTX) fabriqués avec lui."""
+    """L'installateur et ses morceaux .bin (versions RTX et AMD) fabriqués avec lui."""
     if edition == "maj":
         return [os.path.join(SORTIE, MISE_A_JOUR)]
     exe = os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}.exe")

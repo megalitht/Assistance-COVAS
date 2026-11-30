@@ -14,7 +14,7 @@ Il existe quatre installateurs. Prends celui qui correspond à ta carte graphiqu
                                    Le modèle vocal le plus juste. Environ 3 Go.
   « Installer COVAS AMD.exe »      carte AMD Radeon (RX 6600, 6700, 7800...).
                                    Le modèle vocal tourne sur la carte (Vulkan).
-                                   Environ 1,5 Go.
+                                   Environ 2,3 Go.
   « Installer COVAS GTX.exe »      carte plus ancienne (GTX 970, 1060, 1660...)
                                    ou Intel. Modèle vocal plus léger,
                                    rapide même sans grosse carte. Environ 1,6 Go.
@@ -23,8 +23,8 @@ Il existe quatre installateurs. Prends celui qui correspond à ta carte graphiqu
                                    et ses boutons marchent. Tu peux aussi lui écrire.
                                    Environ 100 Mo.
 
-Version RTX : elle est en TROIS fichiers (« Installer COVAS RTX.exe », « ...RTX-1.bin »
-et « ...RTX-2.bin »). Télécharge les trois dans le même dossier, puis lance le .exe.
+Versions RTX et AMD : elles sont en TROIS fichiers (« Installer COVAS RTX.exe », « ...RTX-1.bin »
+et « ...RTX-2.bin » ; de même pour AMD). Télécharge les trois dans le même dossier, puis lance le .exe.
 
 Tu peux changer d'avis : lance simplement un autre installateur, il remplace le
 précédent (tes réglages restent).
