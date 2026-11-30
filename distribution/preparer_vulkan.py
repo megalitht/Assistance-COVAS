@@ -44,8 +44,11 @@ def construire():
         raise SystemExit("Vulkan SDK introuvable (variable VULKAN_SDK) : https://vulkan.lunarg.com")
     if not os.path.isdir(SOURCES):
         subprocess.run(["git", "clone", "--depth", "1", DEPOT, SOURCES], check=True)
-    build = os.path.join(SOURCES, "build")
-    subprocess.run(["cmake", "-S", SOURCES, "-B", build, "-DGGML_VULKAN=1", "-DWHISPER_BUILD_SERVER=ON",
+    # Dossier de compilation court : la sous-compilation des shaders Vulkan imbrique des chemins très
+    # longs, et MSBuild échoue au-delà de 260 caractères (FTK1011) depuis un dossier .claude\worktrees\...
+    build = os.path.join(os.environ.get("TEMP") or SOURCES, "covas-whisper-vulkan")
+    # GGML_NATIVE=OFF : code processeur pour tous les PC (AVX2), pas seulement celui qui compile
+    subprocess.run(["cmake", "-S", SOURCES, "-B", build, "-DGGML_VULKAN=1", "-DGGML_NATIVE=OFF", "-DWHISPER_BUILD_SERVER=ON",
                     "-DWHISPER_BUILD_EXAMPLES=ON"], check=True)
     subprocess.run(["cmake", "--build", build, "--config", "Release", "--target", "whisper-server"], check=True)
     for dossier in (os.path.join(build, "bin", "Release"), os.path.join(build, "bin")):
@@ -59,6 +62,26 @@ def copier(dossier_serveur):
         if nom.lower().endswith((".exe", ".dll")) and not nom.lower().startswith(("test", "whisper-bench")):
             shutil.copy2(os.path.join(dossier_serveur, nom), os.path.join(DESTINATION, nom))
             print(f"copié : {nom}")
+    copier_runtime()
+
+
+# whisper-server.exe et ses DLL demandent le runtime Visual C++ (dumpbin /dependents). Un PC sans le
+# « Visual C++ Redistributable » ne le démarrerait pas : ces DLL sont livrées à côté (permis par Microsoft).
+RUNTIME = {"Microsoft.VC143.CRT": ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"],
+           "Microsoft.VC143.OpenMP": ["vcomp140.dll"]}
+
+
+def copier_runtime():
+    import glob
+    racines = sorted(glob.glob(os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                            "Microsoft Visual Studio", "*", "*", "VC", "Redist", "MSVC", "*", "x64")))
+    for sous_dossier, noms in RUNTIME.items():
+        dossiers = [os.path.join(r, sous_dossier) for r in racines if os.path.isdir(os.path.join(r, sous_dossier))]
+        if not dossiers:
+            raise SystemExit(f"{sous_dossier} introuvable : installe les outils C++ de Visual Studio")
+        for nom in noms:
+            shutil.copy2(os.path.join(dossiers[-1], nom), os.path.join(DESTINATION, nom))
+            print(f"copié : {nom} (runtime Visual C++)")
 
 
 def main():

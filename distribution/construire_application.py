@@ -176,22 +176,36 @@ EDITIONS = {"rtx": "RTX", "gtx": "GTX", "amd": "AMD", "alertes": "Alertes",     
 # =====================================================================
 #  VERSION ET MISES À JOUR
 # =====================================================================
-def socle():
-    """Empreinte de ce que la mise à jour légère ne contient pas (modèles vocaux, bibliothèques
-    NVIDIA) : noms et tailles des fichiers. Si elle change, il faut l'installateur complet."""
-    h = hashlib.sha256()
-    for dossier in [os.path.join(CONTENU, "module", nom) for nom in MODELES + [VULKAN]] + [os.path.join(CONTENU, "nvidia")]:
+def _empreinte_dossiers(dossiers):
+    """Noms et tailles des fichiers de ces dossiers (sous CONTENU) -> empreinte courte ; "" si vides."""
+    h, vu = hashlib.sha256(), False
+    for dossier in dossiers:
         for racine, _, noms in sorted(os.walk(dossier)):
             for nom in sorted(noms):
                 chemin = os.path.join(racine, nom)
                 relatif = os.path.relpath(chemin, CONTENU).replace(os.sep, "/")
                 h.update(f"{relatif}:{os.path.getsize(chemin)}\n".encode("utf-8"))
-    return h.hexdigest()[:16]
+                vu = True
+    return h.hexdigest()[:16] if vu else ""
+
+
+def socle():
+    """Empreinte de ce que la mise à jour légère ne contient pas (modèles vocaux, bibliothèques
+    NVIDIA) : noms et tailles des fichiers. Si elle change, il faut l'installateur complet.
+    Sans le dossier Vulkan : sinon l'arrivée de la version AMD aurait imposé l'installateur complet
+    à tout le monde. Il a son empreinte à lui (socle_vulkan), regardée par les COVAS AMD seulement."""
+    return _empreinte_dossiers([os.path.join(CONTENU, "module", nom) for nom in MODELES]
+                               + [os.path.join(CONTENU, "nvidia")])
+
+
+def socle_vulkan():
+    return _empreinte_dossiers([os.path.join(CONTENU, "module", VULKAN)])
 
 
 def ecrire_version():
     """Numéro de version de cette construction (date et heure) : Backend/data/version.json."""
-    version = {"version": datetime.now().strftime("%Y.%m.%d.%H%M"), "socle": socle()}
+    version = {"version": datetime.now().strftime("%Y.%m.%d.%H%M"), "socle": socle(),
+               "socle_vulkan": socle_vulkan()}
     with open(VERSION, "w", encoding="utf-8") as f:
         json.dump(version, f, ensure_ascii=False)
         f.write("\n")
@@ -228,7 +242,7 @@ def _decrire(chemin):
 
 
 def fichiers_installateur(edition):
-    """L'installateur et ses morceaux .bin (version RTX) fabriqués avec lui."""
+    """L'installateur et ses morceaux .bin (versions RTX et AMD) fabriqués avec lui."""
     if edition == "maj":
         return [os.path.join(SORTIE, MISE_A_JOUR)]
     exe = os.path.join(SORTIE, f"Installer COVAS {EDITIONS[edition]}.exe")

@@ -8,6 +8,7 @@ __pycache__/
 
 # Modèles téléchargés (trop lourds pour git ; voir les commentaires de main.py)
 Backend/module/modele_vocal_turbo/
+Backend/module/modele_vocal_vulkan/
 
 # Fichiers temporaires
 Backend/data/temp.wav

@@ -102,6 +102,14 @@ def lisible(version):
     return str(version)
 
 
+def _meme_socle(distante, locale):
+    """La mise à jour légère suffit-elle ? Modèles vocaux et bibliothèques NVIDIA inchangés, et pour
+    la version AMD, whisper-server et ses modèles aussi (socle_vulkan, regardé par elle seule)."""
+    if not distante.get("socle") or distante.get("socle") != locale.get("socle"):
+        return False
+    return _edition() != "amd" or distante.get("socle_vulkan", "") == locale.get("socle_vulkan", "")
+
+
 def _nom_simple(nom):
     """GitHub remplace les espaces des noms de fichiers par des points : on compare sans eux."""
     return re.sub(r"[^a-z0-9]", "", str(nom).lower())
@@ -194,7 +202,7 @@ def verifier(forcer=False):
         if not plus_recente(version, locale["version"]):
             return {**base, "etat": "a_jour"}
         fichiers, genre = None, "page"
-        if distante.get("socle") and distante.get("socle") == locale.get("socle"):
+        if _meme_socle(distante, locale):
             fichiers, genre = _fichiers(distante.get("legere"), assets), "legere"
         if not fichiers:
             fichiers, genre = _fichiers((distante.get("complete") or {}).get(_edition()), assets), "complete"
