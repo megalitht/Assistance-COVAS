@@ -60,6 +60,8 @@ DECOLLAGE_PLANETE_MONTEE = 2.5
 VOYAGE_DUREE_TANGAGE = 4.0      # secondes de tangage pour ~90° (vaisseau lourd : augmenter)
 VOYAGE_DUREE_AVANCE = 30        # secondes de vol (au moins) pour s'écarter de l'étoile
 VOYAGE_DUREE_AVANCE_MAX = 90    # ... prolongé tant que le vaisseau chauffe, jusqu'à ce maximum
+VOYAGE_DUREE_AVANCE_ANTICIPEE = 12  # ... écourté dès 12 s si le débit de l'écope montre qu'on
+                                    # s'éloigne de l'étoile (module/jeu/eloignement.py)
 VOYAGE_DELAI_VOIE_LIBRE = 3     # secondes de voie libre (ni étoile devant, ni chaleur) avant le FSD
 VOYAGE_DUREE_CONTOURNEMENT = 12 # secondes de vol de chaque écart supplémentaire
 VOYAGE_CONTOURNEMENTS_MAX = 3   # écarts automatiques ; au-delà, le COVAS te laisse contourner

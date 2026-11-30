@@ -601,17 +601,47 @@ _VERBES_DEMANDE = {
 _DEBUTS_DEMANDE = ("peu", "pourr", "pouv", "voudr", "voul", "veu")
 
 
+def _est_reveil(mot):
+    return mot in _MOTS_REVEIL or similarite(mot, "covas") >= 0.8
+
+
 def sans_reveil(texte_norm):
     """Retire le « Covas » d'adresse en tête de phrase (« Hé Covas, ... »)."""
     mots = texte_norm.split()
-
-    def reveil(mot):
-        return mot in _MOTS_REVEIL or similarite(mot, "covas") >= 0.8
-
-    while mots and (reveil(mots[0]) or (mots[0] in _INTERJECTIONS and len(mots) > 1
-                                         and reveil(mots[1]))):
+    while mots and (_est_reveil(mots[0]) or (mots[0] in _INTERJECTIONS and len(mots) > 1
+                                              and _est_reveil(mots[1]))):
         mots.pop(0)
     return " ".join(mots)
+
+
+# =====================================================================
+#  À QUI PARLE LE COMMANDANT ?
+#  « Covas » en tête (« Covas, sors le train ») ou en fin (« sors le train, Covas ») : on lui
+#  parle. Précédé d'un déterminant (« le Covas », « mon Covas », « au Covas ») : on parle DE lui
+#  à quelqu'un d'autre. Perdu au milieu d'une longue phrase sans ordre ni question reconnus :
+#  la phrase est pour quelqu'un d'autre, le COVAS se tait.
+# =====================================================================
+_AVANT_PARLE_DE = {"le", "la", "l", "les", "un", "une", "du", "de", "d", "des", "au", "aux",
+                   "ce", "cet", "cette", "mon", "ma", "ton", "ta", "son", "sa", "notre", "votre",
+                   "leur", "avec", "sans", "sur", "pour", "par"}
+LONGUEUR_CONVERSATION = 12      # mots : au-delà, une phrase sans ordre clair n'est pas pour lui
+LONGUEUR_REPONSE = 9            # mots : au-delà, sans « Covas », ce n'est pas une réponse à sa question
+
+
+def parle_du_covas(texte_norm):
+    """« Le Covas m'a dit... », « t'as vu mon Covas » : on parle de lui, pas à lui."""
+    mots = texte_norm.replace("'", " ").split()
+    return any(i and _est_reveil(mot) and mots[i - 1] in _AVANT_PARLE_DE
+               for i, mot in enumerate(mots))
+
+
+def appel_direct(texte_norm):
+    """None si la phrase ne contient pas « Covas » ; sinon True s'il est appelé en tête ou en
+    fin de phrase (on lui parle), False s'il est perdu au milieu."""
+    mots = texte_norm.split()
+    if not any(_est_reveil(m) for m in mots):
+        return None
+    return sans_reveil(texte_norm) != texte_norm or _est_reveil(mots[-1])
 
 
 def est_question(texte_norm):
@@ -816,13 +846,18 @@ def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=F
 
 
 def _decider(texte, actions, ignorees, etat, reveil, echo_possible):
-    texte_norm = sans_reveil(_normaliser_question(texte))
+    brut = _normaliser_question(texte)
+    texte_norm = sans_reveil(brut)
     if echo_possible and _echo(texte_norm):
         return Decision("ignore", raison="écho de la voix du COVAS")
+    longue = len(texte_norm.split()) > LONGUEUR_CONVERSATION
 
     # 1. Le COVAS attend une réponse : « oui », « non », la solution d'une devinette...
     if attend_reponse():
-        branche = _branche(_attente["suite"], texte_norm, accepter_autre=not echo_possible)
+        # Une longue phrase sans « Covas » qui ne colle à aucune réponse prévue s'adresse
+        # sans doute à quelqu'un d'autre : elle ne compte pas comme « autre réponse »
+        accepter = not echo_possible and (reveil or len(texte_norm.split()) <= LONGUEUR_REPONSE)
+        branche = _branche(_attente["suite"], texte_norm, accepter_autre=accepter)
         if branche is _attente["suite"].get("autre") and reveil \
                 and trouver_action_detail(texte, actions, ignorees).exacte:
             branche = None              # « Covas, sors le train » : un ordre, pas une réponse
@@ -857,6 +892,13 @@ def _decider(texte, actions, ignorees, etat, reveil, echo_possible):
             return conversation("question_inconnue", "question sans réponse prévue")
         return Decision("rien", raison="question non reconnue")
 
+    # On parle DU COVAS à quelqu'un (« mon Covas sort le train tout seul ») : ni ordre ni
+    # réponse. Une question prévue telle quelle (« c'est quoi un Covas ») reste pour lui.
+    if not cle_sujet and parle_du_covas(brut):
+        return Decision("ignore", raison="on parle du COVAS à quelqu'un, pas au COVAS")
+    # « Covas » perdu au milieu d'une longue phrase : il n'est pas appelé
+    pas_pour_moi = longue and appel_direct(brut) is False
+
     regle = _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions, ignorees)
     if regle:
         if regle.genre == "commande":
@@ -880,6 +922,10 @@ def _decider(texte, actions, ignorees, etat, reveil, echo_possible):
                 return conversation(sujet_approche, f"question approchée ({similarite_sujet:.0%})")
             return inconnue()
         return Decision("commande", action=commande.cle, raison="commande reconnue")
+
+    if pas_pour_moi:
+        return Decision("ignore", raison="longue phrase sans ordre clair, « Covas » au milieu : "
+                                         "adressée à quelqu'un d'autre")
 
     # 3. Rien d'exact : la meilleure approximation
     if sujet_approche and similarite_sujet >= SEUIL_APPROCHE and (

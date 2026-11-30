@@ -42,6 +42,7 @@ DOSSIER_BACKEND = os.path.dirname(os.path.abspath(__file__))
 CLES_IGNOREES = {"mots_reveil", "politesse"}
 ATTENTE_APRES_REVEIL = 7      # s : après « Covas » seul, la phrase suivante est un ordre (sans « Covas »)
 PHRASE_PERIMEE = 15           # s : une phrase restée en attente plus longtemps est abandonnée
+SILENCE_AVANT_INITIATIVE = 8  # s de silence au micro avant que le COVAS prenne la parole de lui-même
 
 
 # Formules de politesse : on les repère, puis on les retire de la phrase pour qu'elles
@@ -140,6 +141,7 @@ class CovasBackend:
         # Le COVAS parle-t-il ? (sa voix peut revenir dans le micro par les haut-parleurs)
         self.parole = {"en_cours": False, "fin": 0.0}
         self.phrases_en_cours = 0       # phrases du commandant en cours de traitement
+        self.derniere_voix = 0.0        # fin de la dernière phrase entendue au micro (même pas pour lui)
         self.etat_ecoute = None
 
     async def tache_lecture_audio(self):
@@ -157,10 +159,13 @@ class CovasBackend:
         return self.parole["en_cours"] or self.parole["fin"] > instant or not self.tts_queue.empty()
 
     def occupe(self):
-        """Le COVAS ne lance pas de conversation pendant qu'on lui parle ou qu'il parle."""
+        """Le COVAS ne lance pas de conversation pendant qu'on lui parle ou qu'il parle, ni
+        pendant que le commandant parle à quelqu'un d'autre : il attend son tour."""
+        en_phrase = ecoute is not None and ecoute.decoupeur is not None and ecoute.decoupeur.en_phrase
         return (pause_ecoute.PAUSE.is_set()      # studio vocal ouvert : on ne parle pas sur une prise
                 or self.phrases_en_cours > 0 or self.parole["en_cours"] or not self.tts_queue.empty()
-                or not self.action_queue.empty())
+                or not self.action_queue.empty()
+                or en_phrase or time.monotonic() - self.derniere_voix < SILENCE_AVANT_INITIATIVE)
 
     # --- Conversations -------------------------------------------------------
     async def dire_et_attendre(self, chemin):
@@ -344,6 +349,7 @@ class CovasBackend:
             phrase = await asyncio.to_thread(ecoute.phrase, 0.5)
             if phrase is None or pause_ecoute.PAUSE.is_set():
                 continue
+            self.derniere_voix = time.monotonic()   # quelqu'un parle : pas d'initiative tout de suite
             attente = time.monotonic() - phrase.fin
             if attente > PHRASE_PERIMEE:
                 diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente)
