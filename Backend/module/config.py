@@ -45,7 +45,7 @@ SECTIONS = {
 [voix]
 # Reconnaissance vocale. Relancer le COVAS après un changement de profil ou de carte.
 # profil : "auto" (choisi selon la carte graphique), "rtx" (grand modèle, le plus juste),
-# "gtx" (grand modèle compressé, moins de mémoire vidéo) ou "processeur" (sans carte graphique).
+# "gtx" (grand modèle compressé, moins de mémoire vidéo), "amd" (carte AMD, whisper.cpp Vulkan) ou "processeur" (sans carte graphique).
 profil = "auto"
 carte = -1                # carte graphique à utiliser (0, 1...) ; -1 : la plus puissante
 # Écoute du micro (pris en compte tout de suite). La sensibilité et la touche « appuyer pour

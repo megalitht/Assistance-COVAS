@@ -7,7 +7,7 @@ installateurs, un petit fichier covas-version.json écrit par distribution/const
     {"version": "2026.12.05.1430", "socle": "<empreinte des modèles vocaux et bibliothèques NVIDIA>",
      "nouveautes": ["...", "..."],
      "legere": [{"nom": "COVAS-mise-a-jour.exe", "taille": ..., "sha256": "..."}],
-     "complete": {"rtx": [...], "gtx": [...], "alertes": [...]}}
+     "complete": {"rtx": [...], "gtx": [...], "amd": [...], "alertes": [...]}}
 
 L'application installée a le même fichier (sans les listes) dans data/version.json.
 
@@ -18,7 +18,7 @@ L'application installée a le même fichier (sans les listes) dans data/version.
 Deux sortes de mises à jour :
   - légère (cas habituel, ~0,1 Go) : même socle (modèles vocaux et NVIDIA inchangés) ; l'installateur
     « COVAS-mise-a-jour.exe » remplace le programme et les données, rien d'autre ;
-  - complète : le socle a changé ; l'installateur entier de l'édition installée (RTX, GTX, Alertes).
+  - complète : le socle a changé ; l'installateur entier de l'édition installée (RTX, GTX, AMD, Alertes).
 Quand ni l'une ni l'autre n'est possible (fichier manquant dans la publication...), le joueur est
 envoyé sur la page de téléchargement.
 

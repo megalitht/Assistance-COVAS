@@ -8,12 +8,15 @@ les journaux du jeu pour t'alerter (carburant, avaries, scans...).
 
 QUELLE VERSION PRENDRE ?
 ------------------------
-Il existe trois installateurs. Prends celui qui correspond à ta carte graphique :
+Il existe quatre installateurs. Prends celui qui correspond à ta carte graphique :
 
   « Installer COVAS RTX.exe »      carte NVIDIA RTX (2060, 3070, 4070...).
                                    Le modèle vocal le plus juste. Environ 3 Go.
-  « Installer COVAS GTX.exe »      carte plus ancienne (GTX 970, 1060, 1660...),
-                                   carte AMD ou Intel. Modèle vocal plus léger,
+  « Installer COVAS AMD.exe »      carte AMD Radeon (RX 6600, 6700, 7800...).
+                                   Le modèle vocal tourne sur la carte (Vulkan).
+                                   Environ 1,5 Go.
+  « Installer COVAS GTX.exe »      carte plus ancienne (GTX 970, 1060, 1660...)
+                                   ou Intel. Modèle vocal plus léger,
                                    rapide même sans grosse carte. Environ 1,6 Go.
   « Installer COVAS Alertes.exe »  sans reconnaissance vocale : le COVAS ne t'écoute
                                    pas, mais annonce les alertes, affiche l'interface,
@@ -129,7 +132,7 @@ Quand une nouvelle version du COVAS sort, il te le propose tout seul au lancemen
 sur l'écran d'accueil : « Mettre à jour », « Plus tard » ou « Ignorer cette version ».
 Rien n'est installé sans ton accord. « Mettre à jour » télécharge la nouvelle version
 (en général une centaine de Mo), vérifie qu'elle est intacte, puis le COVAS se ferme
-et se rouvre tout seul. Tes réglages, ta version (RTX, GTX ou Alertes) et tes
+et se rouvre tout seul. Tes réglages, ta version (RTX, GTX, AMD ou Alertes) et tes
 réglages de voix sont gardés. En bas de l'écran d'accueil : la version installée et
 « Rechercher une mise à jour ». Pour ne plus être prévenu au lancement : section
 [mises_a_jour] de config.toml, verifier = false.

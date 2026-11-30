@@ -5,12 +5,15 @@
 ;                                                    de secours + bibliothèques NVIDIA
 ; /DEdition=gtx      « Installer COVAS GTX.exe »     petit modèle seulement : cartes plus anciennes
 ;                                                    (GTX 10xx, 16xx, 9xx) ou sans carte NVIDIA
+; /DEdition=amd      « Installer COVAS AMD.exe »     carte AMD (RX 6000/7000...) : whisper.cpp en Vulkan (grand
+;                                                    modèle compressé sur la carte) + petit modèle de
+;                                                    secours ; jamais de bibliothèques NVIDIA
 ; /DEdition=alertes  « Installer COVAS Alertes.exe » sans reconnaissance vocale (alertes, interface,
 ;                                                    boutons, phrases tapées)
 ; /DEdition=maj      « COVAS-mise-a-jour.exe »       mise à jour légère d'un COVAS déjà installé : le
 ;                                                    programme et les données, sans modèles vocaux ni
 ;                                                    bibliothèques NVIDIA (gardés tels quels) ; la version
-;                                                    installée (RTX, GTX, Alertes) ne change pas. Lancée
+;                                                    installée (RTX, GTX, AMD, Alertes) ne change pas. Lancée
 ;                                                    par l'application (Backend/module/mise_a_jour.py).
 ; Options utilisées par l'application pour se mettre à jour : /ATTENDRE (attend que le COVAS soit
 ; fermé avant de remplacer ses fichiers) et /RELANCER (le rouvre à la fin).
@@ -83,13 +86,17 @@ Name: "bureau"; Description: "Créer un raccourci sur le Bureau"
 [Files]
 ; Commun à toutes les versions (sans modèles vocaux ni bibliothèques NVIDIA)
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\module\modele_vocal_fr,\Backend\data\studio\reglages.json,\Backend\data\edition.json,\Backend\data\voix_reglage.json,\Backend\data\diagnostic.txt"
+  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\module\modele_vocal_fr,\Backend\module\modele_vocal_vulkan,\Backend\data\studio\reglages.json,\Backend\data\edition.json,\Backend\data\voix_reglage.json,\Backend\data\diagnostic.txt"
 ; Réglages de la voix du studio : jamais écrasés par une mise à jour (l'ami a pu étalonner sa voix)
 Source: "{#Source}\Backend\data\studio\reglages.json"; DestDir: "{app}\Backend\data\studio"; Flags: onlyifdoesntexist
 #if Edition != "alertes" && Edition != "maj"
 ; Reconnaissance vocale : petit modèle (secours de la version RTX, modèle de la version GTX)
 Source: "{#Source}\Backend\module\modele_vocal_fr\*"; DestDir: "{app}\Backend\module\modele_vocal_fr"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Source}\Backend\nvidia\*"; DestDir: "{app}\Backend\nvidia"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: AvecNvidia
+#endif
+#if Edition == "amd"
+; Whisper sur carte AMD : whisper-server (Vulkan) et modèles GGML
+Source: "{#Source}\Backend\module\modele_vocal_vulkan\*"; DestDir: "{app}\Backend\module\modele_vocal_vulkan"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 #if Edition == "rtx"
 Source: "{#Source}\Backend\module\modele_vocal_turbo\*"; DestDir: "{app}\Backend\module\modele_vocal_turbo"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -101,6 +108,9 @@ Source: "{#Source}\Backend\module\modele_vocal_turbo\*"; DestDir: "{app}\Backend
 Type: filesandordirs; Name: "{app}\Backend\nvidia"; Check: not AvecNvidia
 #if Edition != "rtx"
 Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_turbo"
+#endif
+#if Edition != "amd"
+Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_vulkan"
 #endif
 #if Edition == "alertes"
 Type: filesandordirs; Name: "{app}\Backend\module\modele_vocal_fr"
@@ -130,6 +140,7 @@ Type: filesandordirs; Name: "{app}"
 var
   Nvidia: Boolean;
   Rtx: Boolean;
+  Amd: Boolean;
   NomCarte: String;
 
 { Cartes graphiques du PC (Windows les connaît toutes, même sur un portable à deux cartes) }
@@ -141,6 +152,7 @@ var
 begin
   Nvidia := False;
   Rtx := False;
+  Amd := False;
   NomCarte := '';
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
@@ -160,6 +172,8 @@ begin
         Nvidia := True;
       if (Pos('NVIDIA', Uppercase(Nom)) > 0) and (Pos('RTX', Uppercase(Nom)) > 0) then
         Rtx := True;
+      if (Pos('AMD', Uppercase(Nom)) > 0) or (Pos('RADEON', Uppercase(Nom)) > 0) then
+        Amd := True;
     end;
   except
     Nvidia := False;
@@ -168,7 +182,7 @@ end;
 
 function AvecNvidia: Boolean;
 begin
-  Result := Nvidia and ('{#Edition}' <> 'alertes');
+  Result := Nvidia and ('{#Edition}' <> 'alertes') and ('{#Edition}' <> 'amd');
 end;
 
 { Option de la ligne de commande : /PROCESSEUR (sans bibliothèques NVIDIA même avec une carte
@@ -205,7 +219,7 @@ begin
   begin
     MsgBox('Ce fichier met à jour un COVAS déjà installé, et le COVAS n''est pas installé sur ce PC.'
       + #13#10#13#10 + 'Pour une première installation, télécharge l''installateur de ta version '
-      + '(RTX, GTX ou Alertes) sur la page du projet.', mbError, MB_OK);
+      + '(RTX, GTX, AMD ou Alertes) sur la page du projet.', mbError, MB_OK);
     Result := False;
     exit;
   end;
@@ -225,6 +239,11 @@ begin
       + 'suffit ; le COVAS RTX choisira de toute façon tout seul un réglage assez rapide.';
   if ('{#Edition}' = 'gtx') and Rtx then
     Result := 'Conseil : ta carte RTX peut faire tourner la version RTX, qui comprend mieux.';
+  if ('{#Edition}' = 'amd') and not Amd then
+    Result := 'Conseil : pas de carte AMD détectée. La version AMD ne sert que sur une carte Radeon ; '
+      + 'avec une carte NVIDIA, prends la version RTX ou GTX. Le COVAS retombera sur le processeur.';
+  if ('{#Edition}' <> 'amd') and Amd and not Nvidia and ('{#Edition}' <> 'alertes') then
+    Result := 'Conseil : ta carte AMD ira plus vite avec la version AMD (reconnaissance vocale sur la carte).';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -242,16 +261,20 @@ begin
   if '{#Edition}' = 'maj' then
   begin
     Result := 'Mise à jour du COVAS installé : programme et données.' + NewLine
-      + 'Modèles vocaux, version (RTX, GTX ou Alertes) et réglages gardés.' + NewLine + NewLine + MemoDirInfo;
+      + 'Modèles vocaux, version (RTX, GTX, AMD ou Alertes) et réglages gardés.' + NewLine + NewLine + MemoDirInfo;
     exit;
   end;
   if '{#Edition}' = 'rtx' then
     Version := 'COVAS RTX : reconnaissance vocale complète (grand modèle)'
   else if '{#Edition}' = 'gtx' then
     Version := 'COVAS GTX : reconnaissance vocale légère (petit modèle)'
+  else if '{#Edition}' = 'amd' then
+    Version := 'COVAS AMD : reconnaissance vocale sur carte AMD (Vulkan)'
   else
     Version := 'COVAS Alertes : sans reconnaissance vocale (alertes, interface, boutons)';
-  if ('{#Edition}' <> 'alertes') and not Nvidia then
+  if ('{#Edition}' = 'amd') and not Amd then
+    Version := Version + NewLine + Space + 'Pas de carte AMD détectée : la reconnaissance vocale utilisera le processeur'
+  else if ('{#Edition}' <> 'alertes') and ('{#Edition}' <> 'amd') and not Nvidia then
     Version := Version + NewLine + Space + 'Pas de carte NVIDIA récente : la reconnaissance vocale utilisera le processeur';
   if NomCarte = '' then
     NomCarte := 'inconnue';

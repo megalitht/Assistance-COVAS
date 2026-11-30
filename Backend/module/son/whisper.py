@@ -6,12 +6,14 @@ Le bon réglage dépend de la carte graphique (voir choisir()) :
   profil « rtx »        RTX (et GTX 16xx) : grand modèle (large-v3-turbo) en float16, le plus juste.
                         Carte de 6 Go ou moins : int8_float16, deux fois moins de mémoire vidéo.
   profil « gtx »        GTX 10xx (Pascal) : grand modèle en int8 sur la carte (≈ 1 Go de mémoire vidéo).
+  profil « amd »        carte AMD (RX 6600...) sans NVIDIA : whisper.cpp en Vulkan (module/son/whisper_vulkan.py),
+                        grand modèle compressé (q5_0), sinon petit modèle, sinon processeur.
   profil « processeur » pas de carte NVIDIA utilisable, dont les GTX 9xx (GTX 970...) : la bibliothèque
                         du modèle (CTranslate2 4) n'est compilée qu'à partir des cartes de génération 5.3,
                         une GTX 970 (5.2) ne peut pas la faire tourner. Petit modèle sur le processeur,
                         réglé pour aller vite (recherche simple au lieu de 5 pistes).
 
-data/config.toml [voix] profil = "auto" (défaut), "rtx", "gtx" ou "processeur" force un profil ;
+data/config.toml [voix] profil = "auto" (défaut), "rtx", "gtx", "amd" ou "processeur" force un profil ;
 carte = 0, 1... choisit la carte quand il y en a plusieurs (ordre de nvidia-smi).
 L'édition de l'application (module/edition.py) peut imposer un profil par défaut.
 """
@@ -26,12 +28,17 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from module.son import whisper_vulkan
+
 _log = logging.getLogger(__name__)
 
 DOSSIER_BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELE_GRAND = os.path.join(DOSSIER_BACKEND, "module", "modele_vocal_turbo")
 MODELE_PETIT = os.path.join(DOSSIER_BACKEND, "module", "modele_vocal_fr")
-NOMS_MODELES = {MODELE_GRAND: "large-v3-turbo", MODELE_PETIT: "small"}
+VULKAN_GRAND = whisper_vulkan.GGML_GRAND
+VULKAN_PETIT = whisper_vulkan.GGML_PETIT
+NOMS_MODELES = {MODELE_GRAND: "large-v3-turbo", MODELE_PETIT: "small",
+                VULKAN_GRAND: "large-v3-turbo q5_0", VULKAN_PETIT: "small q5_1"}
 CHEMIN_MEMOIRE = os.path.join(DOSSIER_BACKEND, "data", "voix_reglage.json")
 GENERATION_MIN = (5, 3)          # CTranslate2 4.x : code compilé pour sm_53 et au-delà
 MEMOIRE_FLOAT16 = 6000           # Mo : en dessous, pas de grand modèle en float16 pur
@@ -110,15 +117,41 @@ def lire_nvidia_smi(texte):
     return cartes
 
 
+def cartes_amd():
+    """Cartes AMD (Radeon) vues par Windows. [] si aucune, ou hors Windows. L'ordre est celui de Windows
+    (pas celui de Vulkan) : il ne sert qu'à nommer la carte."""
+    if os.name != "nt":
+        return []
+    try:
+        sortie = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-CimInstance Win32_VideoController).Name"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return lire_cartes_amd(sortie.stdout) if not sortie.returncode else []
+
+
+def lire_cartes_amd(texte):
+    """Noms de cartes, un par ligne -> les Radeon / AMD, en Carte (génération et mémoire inconnues)."""
+    cartes = []
+    for ligne in texte.splitlines():
+        nom = ligne.strip()
+        if nom and any(m in nom.upper() for m in ("AMD", "RADEON")):
+            cartes.append(Carte(len(cartes), nom))
+    return cartes
+
+
 # =====================================================================
 #  CHOIX DU RÉGLAGE
 # =====================================================================
 @dataclass
 class Choix:
-    profil: str                  # "rtx", "gtx" ou "processeur"
-    modele: str                  # dossier du modèle
-    device: str                  # "cuda" ou "cpu"
-    calcul: str                  # compute_type de CTranslate2
+    profil: str                  # "rtx", "gtx", "amd" ou "processeur"
+    modele: str                  # dossier du modèle (fichier GGML en Vulkan)
+    device: str                  # "cuda", "vulkan" ou "cpu"
+    calcul: str                  # compute_type de CTranslate2 (quantification GGML en Vulkan)
     faisceau: int                # beam_size : 5 pistes sur carte graphique, 1 sur le processeur
     index: int = 0               # carte graphique utilisée
     carte: str | None = None     # son nom
@@ -131,7 +164,7 @@ class Choix:
         return NOMS_MODELES.get(self.modele, os.path.basename(self.modele))
 
     def resume(self):
-        ou = f"{self.carte or 'carte graphique'}" if self.device == "cuda" else "processeur"
+        ou = f"{self.carte or 'carte graphique'}" if self.device in ("cuda", "vulkan") else "processeur"
         return f"{self.nom_modele} · {ou} · {self.calcul} · profil {self.profil}"
 
 
@@ -161,26 +194,48 @@ def _carte_choisie(cartes, types_cuda, index_force):
     return next((c for c in utilisables if c.index == index_force), None) or max(utilisables, key=rang)
 
 
+def _vulkan(cartes_amd, index_force, grand_present, petit_present):
+    """Réglages whisper.cpp en Vulkan pour la meilleure carte AMD (la première de la liste)."""
+    carte = next((c for c in cartes_amd if c.index == index_force), cartes_amd[0])
+    liste = []
+    if grand_present:
+        liste.append(Choix("amd", VULKAN_GRAND, "vulkan", "q5_0", FAISCEAU_CARTE, carte.index, carte.nom,
+                           "carte AMD (Vulkan) : grand modèle compressé"))
+    if petit_present:
+        liste.append(Choix("amd", VULKAN_PETIT, "vulkan", "q5_1", FAISCEAU_CARTE, carte.index, carte.nom,
+                           "carte AMD (Vulkan) : petit modèle"))
+    return liste
+
+
 def candidats(demande="auto", cartes=(), types_cuda=None, index_force=None,
-              grand_present=True, petit_present=True):
+              grand_present=True, petit_present=True, cartes_amd=(),
+              vulkan_grand=False, vulkan_petit=False):
     """Réglages à essayer, du plus juste au plus léger ; le dernier est toujours le processeur.
     Fonction pure (testée seule) :
-    demande      : "auto", "rtx", "gtx" ou "processeur"
+    demande      : "auto", "rtx", "gtx", "amd" ou "processeur"
     cartes       : cartes NVIDIA (cartes_nvidia())
     types_cuda   : {index: types de calcul acceptés par CTranslate2} (vide : pas de CUDA)
     index_force  : carte imposée (data/config.toml [voix] carte)
+    cartes_amd   : cartes AMD (cartes_amd()), utilisées en Vulkan seulement sans carte NVIDIA utilisable
+    vulkan_grand, vulkan_petit : fichiers GGML (et whisper-server) présents
     Les essais (charger) gardent le premier réglage assez rapide sur CE PC : une GTX 1650 annonce le
     float16 mais met 7 s par phrase avec le grand modèle, une RTX 4070 0,1 s."""
     types_cuda = types_cuda or {}
     if demande == "processeur":
         return [_processeur("profil processeur demandé", grand_present, petit_present)]
-    carte = _carte_choisie(cartes, types_cuda, index_force)
-    if carte is None:
-        return [_processeur("aucune carte NVIDIA utilisable", grand_present, petit_present)]
-    if carte.generation and carte.generation < GENERATION_MIN:
-        return [_processeur(f"{carte.nom} : carte trop ancienne pour le modèle vocal (génération "
-                            f"{carte.generation[0]}.{carte.generation[1]}, il faut 5.3 ou plus)",
-                            grand_present, petit_present)]
+    carte = None if demande == "amd" else _carte_choisie(cartes, types_cuda, index_force)
+    ancienne = bool(carte and carte.generation and carte.generation < GENERATION_MIN)
+    if carte is None or ancienne:
+        amd = _vulkan(cartes_amd, index_force, vulkan_grand, vulkan_petit) \
+            if cartes_amd and demande in ("auto", "amd") else []
+        if ancienne:
+            raison = (f"{carte.nom} : carte trop ancienne pour le modèle vocal (génération "
+                      f"{carte.generation[0]}.{carte.generation[1]}, il faut 5.3 ou plus)")
+        elif cartes_amd and not amd:
+            raison = "carte AMD sans whisper-server / modèles Vulkan (voir distribution/preparer_vulkan.py)"
+        else:
+            raison = "aucune carte NVIDIA ou AMD utilisable"
+        return amd + [_processeur(raison, grand_present, petit_present)]
     types = types_cuda[carte.index]
     liste = []
 
@@ -214,7 +269,7 @@ def assez_rapide(choix, temps_essai):
     """Le réglage tient-il le rythme ? temps_essai : durée de l'essai (2 s d'audio, après chauffe)."""
     if choix.device == "cpu":
         return True
-    limite = LIMITE_GRAND if choix.modele == MODELE_GRAND else LIMITE_PETIT
+    limite = LIMITE_GRAND if choix.modele in (MODELE_GRAND, VULKAN_GRAND) else LIMITE_PETIT
     return temps_essai <= limite
 
 
@@ -253,6 +308,12 @@ class Modele:
     def transcribe(self, *args, **kwargs):
         return self.model.transcribe(*args, **kwargs)
 
+    def fermer(self):
+        """Arrête le serveur whisper.cpp (Vulkan) ; sans effet pour les autres réglages."""
+        fermer = getattr(self.model, "fermer", None)
+        if fermer:
+            fermer()
+
     def latence_moyenne(self):
         recentes = self.mesures[-20:]
         return sum(t for _, t in recentes) / len(recentes) if recentes else None
@@ -275,6 +336,14 @@ def _mesurer(modele):
 
 
 def _creer(choix):
+    if choix.device == "vulkan":
+        serveur = whisper_vulkan.ServeurVulkan(choix.modele, fils_processeur(), choix.index)
+        try:
+            serveur.demarrer()
+            return serveur, _mesurer(serveur)
+        except BaseException:
+            serveur.fermer()
+            raise
     from faster_whisper import WhisperModel
     options = {"device": choix.device, "compute_type": choix.calcul}
     if choix.device == "cuda":
@@ -285,11 +354,12 @@ def _creer(choix):
     return modele, _mesurer(modele)
 
 
-def _cle_memoire(demande, cartes, types, index_force):
+def _cle_memoire(demande, cartes, types, index_force, amd=(), vulkan=()):
     import ctranslate2
     return json.dumps([demande, index_force, ctranslate2.__version__, _existe(MODELE_GRAND),
                        _existe(MODELE_PETIT), [(c.index, c.nom, c.generation, c.memoire) for c in cartes],
-                       {str(i): sorted(t) for i, t in types.items()}], ensure_ascii=False)
+                       {str(i): sorted(t) for i, t in types.items()},
+                       [c.nom for c in amd], list(vulkan)], ensure_ascii=False)
 
 
 def _lire_memoire(cle):
@@ -328,8 +398,11 @@ def charger(signaler=None, demande=None, index_force=None):
 
     types = _types_cuda(ctranslate2) if demande != "processeur" else {}
     cartes = cartes_nvidia() if types else []
-    liste = candidats(demande, cartes, types, index_force, _existe(MODELE_GRAND), _existe(MODELE_PETIT))
-    cle = _cle_memoire(demande, cartes, types, index_force)
+    amd = cartes_amd() if demande == "amd" or (demande == "auto" and not types) else []
+    vulkan = (whisper_vulkan.modele_present(VULKAN_GRAND), whisper_vulkan.modele_present(VULKAN_PETIT))
+    liste = candidats(demande, cartes, types, index_force, _existe(MODELE_GRAND), _existe(MODELE_PETIT),
+                      amd, *vulkan)
+    cle = _cle_memoire(demande, cartes, types, index_force, amd, vulkan)
     retenu = _lire_memoire(cle)
     if retenu:                       # déjà mesuré sur ce PC : on va droit au bon réglage
         deja = [c for c in liste if os.path.basename(c.modele) == retenu["modele"]
@@ -338,7 +411,7 @@ def charger(signaler=None, demande=None, index_force=None):
     essais = []
     for numero, choix in enumerate(liste):
         dernier = numero == len(liste) - 1
-        ou = (choix.carte or "la carte graphique") if choix.device == "cuda" else "le processeur"
+        ou = (choix.carte or "la carte graphique") if choix.device in ("cuda", "vulkan") else "le processeur"
         signaler(f"Modèle vocal : essai sur {ou} ({choix.nom_modele}, {choix.calcul})")
         try:
             modele, essai = _creer(choix)
@@ -352,6 +425,7 @@ def charger(signaler=None, demande=None, index_force=None):
         if not deja_mesure and not dernier and not assez_rapide(choix, essai):
             _log.warning(f"Modèle vocal trop lent ({choix.resume()} : {essai:.2f} s) : réglage suivant")
             essais.append(f"{choix.resume()} : trop lent ({essai:.2f} s)")
+            getattr(modele, "fermer", lambda: None)()
             del modele
             continue
         choix.secours = essais
@@ -369,7 +443,7 @@ def reglage_voix():
     if profil == "auto":
         profil = edition.profil_voix()
     carte = config.valeur("voix", "carte")
-    return {"profil": profil if profil in ("auto", "rtx", "gtx", "processeur") else "auto",
+    return {"profil": profil if profil in ("auto", "rtx", "gtx", "amd", "processeur") else "auto",
             "carte": int(carte) if isinstance(carte, (int, float)) and carte >= 0 else None}
 
 
