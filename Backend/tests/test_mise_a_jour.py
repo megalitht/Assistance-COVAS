@@ -134,6 +134,18 @@ class Recherche(Base):
         self.assertEqual([f["nom"] for f in maj._offre["fichiers"]],
                          ["Installer COVAS RTX.exe", "Installer COVAS RTX-1.bin"])
 
+    def test_socle_vulkan(self):
+        """La partie Vulkan (whisper-server, modèles GGML) ne compte que pour la version AMD : son arrivée
+        n'impose pas l'installateur complet aux COVAS RTX/GTX, mais un AMD dont elle change le prend."""
+        self.assertTrue(maj._meme_socle({"socle": "abc", "socle_vulkan": "v2"}, {"socle": "abc"}))
+        with mock.patch.object(maj, "_edition", lambda: "amd"):
+            self.assertFalse(maj._meme_socle({"socle": "abc", "socle_vulkan": "v2"},
+                                             {"socle": "abc", "socle_vulkan": "v1"}))
+            self.assertTrue(maj._meme_socle({"socle": "abc", "socle_vulkan": "v1"},
+                                            {"socle": "abc", "socle_vulkan": "v1"}))
+            self.assertFalse(maj._meme_socle({"socle": "abc", "socle_vulkan": "v1"},
+                                             {"socle": "autre", "socle_vulkan": "v1"}))
+
     def test_page_si_fichier_manquant(self):
         self.installe(socle="ancien")
         self.publie()

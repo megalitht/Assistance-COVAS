@@ -14,7 +14,8 @@ Le bon réglage dépend de la carte graphique (voir choisir()) :
                         réglé pour aller vite (recherche simple au lieu de 5 pistes).
 
 data/config.toml [voix] profil = "auto" (défaut), "rtx", "gtx", "amd" ou "processeur" force un profil ;
-carte = 0, 1... choisit la carte quand il y en a plusieurs (ordre de nvidia-smi).
+carte = 0, 1... choisit la carte quand il y en a plusieurs (ordre de nvidia-smi ; en profil « amd »,
+numéro de la carte pour Vulkan, que whisper-server affiche au démarrage).
 L'édition de l'application (module/edition.py) peut imposer un profil par défaut.
 """
 import glob
@@ -194,15 +195,28 @@ def _carte_choisie(cartes, types_cuda, index_force):
     return next((c for c in utilisables if c.index == index_force), None) or max(utilisables, key=rang)
 
 
+def integree(nom):
+    """Graphique intégré au processeur Ryzen (« AMD Radeon(TM) Graphics », « Radeon 780M Graphics »...) ?
+    Les cartes dédiées portent RX / Pro / R9... (« Radeon (TM) RX 480 Graphics » est dédiée)."""
+    mots = nom.upper().replace("(TM)", " ").split()
+    return bool(mots) and mots[-1] == "GRAPHICS" and not any(m in mots for m in ("RX", "PRO"))
+
+
 def _vulkan(cartes_amd, index_force, grand_present, petit_present):
-    """Réglages whisper.cpp en Vulkan pour la meilleure carte AMD (la première de la liste)."""
-    carte = next((c for c in cartes_amd if c.index == index_force), cartes_amd[0])
+    """Réglages whisper.cpp en Vulkan. Sans carte imposée, index -1 : whisper.cpp choisit lui-même, et
+    il prend d'abord les cartes dédiées. L'ordre de Windows n'est pas celui de Vulkan, et sur un Ryzen
+    le graphique intégré est aussi une Radeon : imposer « la carte 0 » pouvait tomber dessus."""
+    if index_force is not None:
+        index, nom = index_force, f"carte Vulkan n° {index_force}"
+    else:
+        dediees = [c for c in cartes_amd if not integree(c.nom)]
+        index, nom = -1, (dediees or cartes_amd)[0].nom
     liste = []
     if grand_present:
-        liste.append(Choix("amd", VULKAN_GRAND, "vulkan", "q5_0", FAISCEAU_CARTE, carte.index, carte.nom,
+        liste.append(Choix("amd", VULKAN_GRAND, "vulkan", "q5_0", FAISCEAU_CARTE, index, nom,
                            "carte AMD (Vulkan) : grand modèle compressé"))
     if petit_present:
-        liste.append(Choix("amd", VULKAN_PETIT, "vulkan", "q5_1", FAISCEAU_CARTE, carte.index, carte.nom,
+        liste.append(Choix("amd", VULKAN_PETIT, "vulkan", "q5_1", FAISCEAU_CARTE, index, nom,
                            "carte AMD (Vulkan) : petit modèle"))
     return liste
 
@@ -337,7 +351,8 @@ def _mesurer(modele):
 
 def _creer(choix):
     if choix.device == "vulkan":
-        serveur = whisper_vulkan.ServeurVulkan(choix.modele, fils_processeur(), choix.index)
+        serveur = whisper_vulkan.ServeurVulkan(choix.modele, fils_processeur(),
+                                               choix.index if choix.index >= 0 else None)
         try:
             serveur.demarrer()
             return serveur, _mesurer(serveur)

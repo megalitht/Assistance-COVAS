@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 import wave
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
@@ -86,6 +87,44 @@ class TestChoixAmd(unittest.TestCase):
                                          "AMD Radeon(TM) Graphics\n\n")
         self.assertEqual([c.nom for c in cartes], ["AMD Radeon RX 6600", "AMD Radeon(TM) Graphics"])
         self.assertEqual(whisper.lire_cartes_amd("NVIDIA GeForce RTX 3070\nIntel(R) UHD Graphics"), [])
+
+    def test_ryzen_integre_ne_prend_pas_la_place_de_la_rx(self):
+        """Ryzen + RX 6600 : Windows peut lister l'intégré en premier. Aucune carte n'est imposée à
+        whisper.cpp (index -1, il prend la carte dédiée) et c'est la RX qui est nommée."""
+        cartes = whisper.lire_cartes_amd("AMD Radeon(TM) Graphics\nAMD Radeon RX 6600\n")
+        choix = whisper.candidats("auto", cartes_amd=cartes, vulkan_grand=True)[0]
+        self.assertEqual((choix.index, choix.carte), (-1, "AMD Radeon RX 6600"))
+
+    def test_carte_imposee(self):
+        choix = whisper.candidats("auto", cartes_amd=RX6600, index_force=1, vulkan_grand=True)[0]
+        self.assertEqual((choix.index, choix.carte), (1, "carte Vulkan n° 1"))
+
+    def test_integree_ou_dediee(self):
+        for nom in ("AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics"):
+            self.assertTrue(whisper.integree(nom), nom)
+        for nom in ("AMD Radeon RX 6600", "Radeon (TM) RX 480 Graphics", "AMD Radeon Pro W6800",
+                    "AMD Radeon RX 7900 XTX"):
+            self.assertFalse(whisper.integree(nom), nom)
+
+    def test_serveur_sans_carte_imposee_ne_fixe_pas_la_variable(self):
+        """index -1 -> ServeurVulkan(carte=None) : GGML_VK_VISIBLE_DEVICES n'est pas posée."""
+        vus = {}
+
+        class Faux:
+            def __init__(self, modele, fils, carte):
+                vus["carte"] = carte
+
+            def demarrer(self):
+                raise RuntimeError("pas de vrai serveur dans les tests")
+
+            def fermer(self):
+                pass
+
+        choix = whisper.candidats("auto", cartes_amd=RX6600, vulkan_grand=True)[0]
+        with mock.patch.object(whisper.whisper_vulkan, "ServeurVulkan", Faux):
+            with self.assertRaises(RuntimeError):
+                whisper._creer(choix)
+        self.assertIsNone(vus["carte"])
 
 
 class TestEditionAmd(unittest.TestCase):
