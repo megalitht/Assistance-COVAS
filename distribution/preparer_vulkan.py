@@ -1,0 +1,82 @@
+"""
+preparer_vulkan.py — Prépare la reconnaissance vocale sur carte AMD (whisper.cpp en Vulkan).
+
+    .venv\\Scripts\\python.exe distribution\\preparer_vulkan.py
+
+Remplit Backend/module/modele_vocal_vulkan/ avec :
+  - whisper-server.exe (+ DLL) : whisper.cpp compilé avec Vulkan ;
+  - ggml-large-v3-turbo-q5_0.bin et ggml-small-q5_1.bin : les modèles (Hugging Face, ggerganov/whisper.cpp).
+
+Pour compiler whisper-server il faut, sur ce PC : git, CMake, Visual Studio 2022 (outils C++) et le
+Vulkan SDK (https://vulkan.lunarg.com, variable VULKAN_SDK). Pas besoin du SDK pour *utiliser* le
+COVAS : seul le pilote AMD (Vulkan inclus) suffit. Option --serveur CHEMIN : copier un whisper-server.exe
+déjà compilé (dossier de ses DLL compris) au lieu de le construire.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.dirname(ICI)
+DESTINATION = os.path.join(RACINE, "Backend", "module", "modele_vocal_vulkan")
+SOURCES = os.path.join(RACINE, ".construction", "whisper.cpp")
+DEPOT = "https://github.com/ggml-org/whisper.cpp"
+MODELES = ["ggml-large-v3-turbo-q5_0.bin", "ggml-small-q5_1.bin"]
+URL_MODELE = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}"
+
+
+def telecharger(nom):
+    fichier = os.path.join(DESTINATION, nom)
+    if os.path.isfile(fichier):
+        print(f"{nom} : déjà là")
+        return
+    print(f"Téléchargement de {nom}...")
+    with urllib.request.urlopen(URL_MODELE.format(nom)) as reponse, open(fichier + ".part", "wb") as sortie:
+        shutil.copyfileobj(reponse, sortie)
+    os.replace(fichier + ".part", fichier)
+
+
+def construire():
+    if not os.environ.get("VULKAN_SDK"):
+        raise SystemExit("Vulkan SDK introuvable (variable VULKAN_SDK) : https://vulkan.lunarg.com")
+    if not os.path.isdir(SOURCES):
+        subprocess.run(["git", "clone", "--depth", "1", DEPOT, SOURCES], check=True)
+    build = os.path.join(SOURCES, "build")
+    subprocess.run(["cmake", "-S", SOURCES, "-B", build, "-DGGML_VULKAN=1", "-DWHISPER_BUILD_SERVER=ON",
+                    "-DWHISPER_BUILD_EXAMPLES=ON"], check=True)
+    subprocess.run(["cmake", "--build", build, "--config", "Release", "--target", "whisper-server"], check=True)
+    for dossier in (os.path.join(build, "bin", "Release"), os.path.join(build, "bin")):
+        if os.path.isfile(os.path.join(dossier, "whisper-server.exe")):
+            return dossier
+    raise SystemExit("whisper-server.exe introuvable après la compilation")
+
+
+def copier(dossier_serveur):
+    for nom in os.listdir(dossier_serveur):
+        if nom.lower().endswith((".exe", ".dll")) and not nom.lower().startswith(("test", "whisper-bench")):
+            shutil.copy2(os.path.join(dossier_serveur, nom), os.path.join(DESTINATION, nom))
+            print(f"copié : {nom}")
+
+
+def main():
+    analyse = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    analyse.add_argument("--serveur", help="dossier d'un whisper-server.exe déjà compilé (avec ses DLL)")
+    analyse.add_argument("--sans-modeles", action="store_true")
+    options = analyse.parse_args()
+    os.makedirs(DESTINATION, exist_ok=True)
+    dossier = options.serveur or construire()
+    if not os.path.isfile(os.path.join(dossier, "whisper-server.exe")):
+        raise SystemExit(f"whisper-server.exe absent de {dossier}")
+    copier(dossier)
+    if not options.sans_modeles:
+        for nom in MODELES:
+            telecharger(nom)
+    print("\nPrêt. Au prochain lancement, le COVAS essaie la carte AMD (Vulkan) et garde le premier "
+          "réglage assez rapide (voir diagnostic : « Modèle vocal »).")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

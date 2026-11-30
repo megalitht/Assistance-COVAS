@@ -11,7 +11,7 @@ COVAS est un assistant vocal de bord pour **Elite Dangerous**, écrit en Python.
 | Ta carte graphique | Fichier(s) à télécharger | Taille |
 |---|---|---|
 | 🟢 **NVIDIA RTX** (2060, 3070, 4070…) — le plus juste | `Installer COVAS RTX.exe` **+** `Installer COVAS RTX-1.bin` **+** `Installer COVAS RTX-2.bin` (les trois dans le même dossier) | 3,0 Go |
-| 🟡 **GTX** (970, 1060, 1660…), **AMD** ou **Intel** — léger et rapide | `Installer COVAS GTX.exe` | 1,6 Go |
+| 🟡 **GTX** (970, 1060, 1660…), **AMD** ou **Intel** — léger et rapide (AMD sur carte graphique : voir ci-dessous) | `Installer COVAS GTX.exe` | 1,6 Go |
 | ⚪ **Sans reconnaissance vocale** — alertes, interface, boutons | `Installer COVAS Alertes.exe` | 0,1 Go |
 
 Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le meilleur réglage. Mode d'emploi complet : [`distribution/LISEZ-MOI.txt`](distribution/LISEZ-MOI.txt).
@@ -41,6 +41,10 @@ Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le 
 - Un **micro**
 - Elite Dangerous installé (le COVAS fonctionne aussi jeu fermé : il attend son journal)
 - Un deuxième écran est conseillé : l'application s'ouvre en plein écran sur l'écran secondaire, le jeu reste sur le principal
+
+### Carte AMD (RX 6000 / 7000…) — reconnaissance vocale en Vulkan
+
+Sans NVIDIA, si une carte AMD est détectée **et** que `Backend/module/modele_vocal_vulkan/` contient `whisper-server.exe` et les modèles GGML, le COVAS fait tourner Whisper sur la carte avec **whisper.cpp (Vulkan)**, sinon sur le processeur. Pour préparer ce dossier : `python distribution/preparer_vulkan.py` (compile whisper.cpp avec Vulkan, télécharge `ggml-large-v3-turbo-q5_0` et `ggml-small-q5_1`). Le réglage est mesuré au premier lancement (grand modèle → petit modèle → processeur) ; `data/config.toml` `[voix] profil = "amd"` force ce moteur, `"processeur"` le désactive. Les installateurs ne l'embarquent pas encore.
 
 ### Dépendances Python
 
