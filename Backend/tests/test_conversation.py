@@ -172,6 +172,43 @@ class Contextes(Base):
         self.assertTrue(all(a != b for a, b in zip(vues, vues[1:])))
 
 
+class Adresse(Base):
+    """Le commandant parle-t-il AU COVAS, ou à quelqu'un d'autre ?"""
+
+    def test_parler_du_covas_n_est_pas_un_ordre(self):
+        for phrase in ("mon covas sort le train tout seul", "t'as vu le covas il a sorti le train",
+                       "j'ai demandé au covas de sortir le train", "la covid c'était dur"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(decider(phrase).type, "ignore")
+
+    def test_appel_en_tete_ou_en_fin_reste_un_ordre(self):
+        for phrase in ("Covas, sors le train", "hé Covas sors le train", "sors le train Covas"):
+            with self.subTest(phrase=phrase):
+                d = decider(phrase)
+                self.assertEqual((d.type, d.action), ("commande", "train_atterrissage"))
+
+    def test_question_prevue_sur_le_covas_reste_pour_lui(self):
+        self.assertEqual(decider("Covas, c'est quoi un covas").type, "conversation")
+
+    def test_longue_phrase_covas_au_milieu_ignoree(self):
+        d = decider("et donc là je lui explique que le soir covas ou pas on part quand même "
+                    "faire un tour au marché")
+        self.assertEqual(d.type, "ignore")
+
+    def test_longue_phrase_appel_en_tete_reste_pour_lui(self):
+        d = decider("Covas est-ce que tu pourrais me dire combien il me reste de carburant "
+                    "dans le réservoir principal")
+        self.assertNotEqual(d.type, "ignore")
+
+    def test_detection(self):
+        self.assertTrue(conversation.parle_du_covas("le covas est bavard"))
+        self.assertFalse(conversation.parle_du_covas("covas sors le train"))
+        self.assertIsNone(conversation.appel_direct("sors le train"))
+        self.assertTrue(conversation.appel_direct("he covas sors le train"))
+        self.assertTrue(conversation.appel_direct("sors le train covas"))
+        self.assertFalse(conversation.appel_direct("alors bon covas on y va"))
+
+
 class Suites(Base):
     def jouer(self, replique, e=None):
         dits, commandes = [], []
@@ -206,6 +243,16 @@ class Suites(Base):
         self.jouer(d.replique)
         self.assertEqual(decider("tu as vu le match hier", reveil=False).type, "ignore")
         self.assertTrue(conversation.attend_reponse())
+
+    def test_longue_phrase_pour_un_autre_n_est_pas_une_reponse(self):
+        """Pendant que le COVAS attend une réponse, une longue phrase dite à quelqu'un d'autre
+        (sans « Covas ») ne doit pas être prise pour la réponse « autre »."""
+        suite = {"branches": [], "autre": {"repliques": [{"id": "X", "texte": "x"}]}}
+        conversation.attendre_reponse(suite)
+        d = decider("ouais attends je finis le saut et après on regarde le film que tu voulais voir",
+                    reveil=False)
+        self.assertEqual(d.type, "ignore")
+        self.assertIs(conversation._branche(suite, "d'accord", accepter_autre=True), suite["autre"])
 
     def test_devinette(self):
         with mock.patch.object(conversation.random, "choice", lambda l: l[0]):

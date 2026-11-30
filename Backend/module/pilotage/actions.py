@@ -24,6 +24,7 @@ import time
 
 from module.pilotage import annonces
 from module.jeu import avaries
+from module.jeu import eloignement
 from module.pilotage import commandes
 from module.pilotage import ecran
 from module.jeu import lecteur_logs as logs
@@ -452,8 +453,11 @@ async def executer_commande(action, texte, dire, poli=False):
         sens = intention(texte)
         if sens == "rentrer":
             return await _couper_fsd(dire, poli)
-        if sens == "sortir" and drapeau("fsd_charge"):      # un 2e appui annulerait la charge
-            return await logs.annoncer("FSD déjà en charge")
+        # Le commandant a peut-être déjà appuyé sur J : un 2e appui annulerait la charge.
+        # Status.json n'est relu que toutes les 0,5 s : on laisse passer un relevé avant
+        # de conclure que rien n'est lancé.
+        if await _fsd_deja_lance():
+            return await logs.annoncer("FSD déjà en charge : je n'appuie pas (ça l'annulerait)")
 
     if cle == "fsd" and _fsd_differe_en_cours():
         # Surtout pas de 2e appui : il annulerait la charge lancée par le programme
@@ -482,6 +486,18 @@ async def executer_commande(action, texte, dire, poli=False):
         return
     await confirmer(dire, action, poli)
     await asyncio.to_thread(macros.executer_touches, cle)
+
+
+FSD_RELECTURE = 0.6             # s : un peu plus d'un relevé de Status.json
+
+
+async def _fsd_deja_lance():
+    """True si le FSD charge déjà ou si le saut est en cours (lancé à la main, touche J)."""
+    def lance():
+        return drapeau("fsd_charge") or drapeau("saut")
+    if not etat_connu():
+        return False
+    return lance() or await attendre(lance, FSD_RELECTURE)
 
 
 async def _couper_fsd(dire, poli=False):
@@ -1206,8 +1222,11 @@ async def _autopilote_station(dire, poli=False):
             if not await attendre(lambda: not drapeau("masse"), 300):
                 return await refuser(dire, "macro_echec", "Autopilote : toujours en masse verrouillée")
         await attendre(lambda: not drapeau("fsd_refroid"), 30)
-        touche = "supercroisiere" if macros.touche_connue("supercroisiere") else "saut"
-        await appuyer(touche)
+        if await _fsd_deja_lance():          # le commandant a déjà appuyé : ne pas annuler
+            await logs.annoncer("Autopilote : FSD déjà en charge, je n'y touche pas")
+        else:
+            touche = "supercroisiere" if macros.touche_connue("supercroisiere") else "saut"
+            await appuyer(touche)
         if not await attendre(lambda: drapeau("supercroisiere"), 40):
             return await refuser(dire, "macro_echec", "Autopilote : la supercroisière ne s'est pas enclenchée")
         await asyncio.sleep(3)
@@ -1258,6 +1277,24 @@ def _sauts_restants():
     if route["etapes"] and route.get("indice_actuel") is not None:
         return len(route["etapes"]) - 1 - route["indice_actuel"]
     return (route.get("prochain") or {}).get("sauts_restants")
+
+
+def _saut_hors_portee():
+    """Message si le prochain saut de la route dépasse la portée MAXIMALE du vaisseau (celle
+    du Loadout : soute vide, juste assez de carburant). Ça arrive avec une route tracée sur un
+    autre vaisseau, ou venue de Spansh. Sous cette portée, seul le jeu sait si la soute le
+    permet : il refusera alors de charger. None si rien à signaler."""
+    route = logs.ETAT["route"]
+    etapes, i = route["etapes"], route.get("indice_actuel")
+    portee = logs.ETAT["vaisseau"].get("portee_saut")
+    if i is None or i + 1 >= len(etapes) or not portee:
+        return None
+    suivant = etapes[i + 1]
+    if (suivant.get("distance") or 0) > portee + 0.01:
+        return (f"Voyage arrêté : {suivant['systeme']} est à {suivant['distance']:.1f} al, "
+                f"au-delà de la portée maximale du vaisseau ({portee:.1f} al). "
+                "Retrace la route dans la carte de la galaxie")
+    return None
 
 
 def _part_carburant():
@@ -1315,7 +1352,8 @@ async def _voyage(dire, poli=False):
     if drapeau("ecope"):
         await appuyer("soute")
 
-    if await asyncio.to_thread(ecran.ecran_lisible) is False:
+    ecran_lisible = await asyncio.to_thread(ecran.ecran_lisible) is not False
+    if not ecran_lisible:
         await logs.annoncer("Voyage : l'écran du jeu est illisible (plein écran exclusif ?). "
                             "Je ne verrai pas l'étoile, seule la chaleur sera surveillée. "
                             "Passe le jeu en plein écran fenêtré", "attention")
@@ -1338,8 +1376,12 @@ async def _voyage(dire, poli=False):
                 await logs.annoncer(f"Voyage arrêté : carburant à {part:.0%}. Ravitaille-toi "
                                     "(écope sur une étoile KGBFOAM), puis relance", "alerte")
                 return await dire("refus_carburant_voyage", "alerte_carburant")
+            hors_portee = _saut_hors_portee()
+            if hors_portee:
+                await logs.annoncer(hors_portee, "alerte")
+                return await dire("refus_pas_de_destination", "refus")
             evenements.clear()
-            if not await _un_saut(dire, face_etoile, evenements):
+            if not await _un_saut(dire, face_etoile, evenements, ecran_lisible):
                 return
             face_etoile = True
     finally:
@@ -1355,38 +1397,53 @@ async def _voyage(dire, poli=False):
 
 # Heure (time.monotonic) du dernier HeatWarning du journal pendant un voyage
 _CHALEUR = {"alerte": 0.0}
+# Débit de l'écope depuis l'arrivée : dit si le vaisseau s'éloigne déjà de l'étoile
+_ELOIGNEMENT = eloignement.Eloignement()
 
 
 def _trop_chaud():
     """True si le vaisseau est trop près de l'étoile. Le jeu ne donne pas la température :
-    on se fie à la surchauffe (> 100 %), à l'écopage de carburant (on frôle l'étoile)
-    et aux alertes de chaleur des 10 dernières secondes."""
-    return (drapeau("surchauffe") or drapeau("ecopage_carburant")
-            or time.monotonic() - _CHALEUR["alerte"] < 10)
+    on se fie à la surchauffe (> 100 %), aux alertes de chaleur des 10 dernières secondes
+    et à l'écopage de carburant (on frôle l'étoile)... sauf si le débit de l'écope chute :
+    le vaisseau s'éloigne, la chaleur baisse avec lui, le FSD peut partir.
+    Chaque appel note aussi un relevé pour le suivi de l'éloignement (2 par seconde)."""
+    maintenant = time.monotonic()
+    ecope = drapeau("ecopage_carburant")
+    chaud = drapeau("surchauffe") or maintenant - _CHALEUR["alerte"] < 10
+    _ELOIGNEMENT.noter(maintenant, ecope, chaud, logs.ETAT["status"].get("carburant"),
+                       _part_carburant())
+    return chaud or (ecope and not _ELOIGNEMENT.s_eloigne(maintenant))
 
 
-async def _voler(dire, duree_min, duree_max=None):
+async def _voler(dire, duree_min, duree_max=None, anticiper=False):
     """Avance tout droit au moins `duree_min` s, et tant que le vaisseau chauffe (jusqu'à
-    `duree_max`). False si une interdiction interrompt le vol."""
+    `duree_max`). anticiper : s'arrête dès VOYAGE_DUREE_AVANCE_ANTICIPEE s si le débit de
+    l'écope montre qu'on s'éloigne. False si une interdiction interrompt le vol."""
     debut = time.monotonic()
     duree_max = duree_max or duree_min
     while True:
         if drapeau("interdiction"):
             await _voyage_interrompu(dire)
             return False
+        chaud = _trop_chaud()
         ecoule = time.monotonic() - debut
-        if ecoule >= duree_max or (ecoule >= duree_min and not _trop_chaud()):
+        if ecoule >= duree_max or (ecoule >= duree_min and not chaud):
+            return True
+        if anticiper and not chaud and ecoule >= macros.VOYAGE_DUREE_AVANCE_ANTICIPEE \
+                and _ELOIGNEMENT.s_eloigne(time.monotonic()):
+            await logs.annoncer(f"Voyage : l'écope faiblit, on s'éloigne de l'étoile. "
+                                f"FSD anticipé (après {ecoule:.0f} s au lieu de {duree_min})")
             return True
         await asyncio.sleep(0.5)
 
 
-async def _ecart(dire, duree_min, duree_max=None):
+async def _ecart(dire, duree_min, duree_max=None, anticiper=False):
     """Pique d'~90°, avance, puis cabre d'autant : le vaisseau se décale de côté
     et garde le cap d'origine."""
     await _gaz_croisiere()
     if not await appuyer("tangage_bas", duree=macros.VOYAGE_DUREE_TANGAGE):
         return False
-    if not await _voler(dire, duree_min, duree_max):
+    if not await _voler(dire, duree_min, duree_max, anticiper):
         return False
     return await appuyer("tangage_haut", duree=macros.VOYAGE_DUREE_TANGAGE)
 
@@ -1442,17 +1499,22 @@ async def _attendre_voie_libre(dire):
         await asyncio.sleep(0.5)
 
 
-async def _un_saut(dire, face_etoile, evenements):
+async def _un_saut(dire, face_etoile, evenements, ecran_lisible=True):
     """Un saut de la route. Renvoie True une fois arrivé dans le système suivant."""
     def parti():
         return drapeau("saut") or any(
             e["event"] == "FSDJump" or e.get("JumpType") == "Hyperspace" for e in evenements)
 
-    # 1. S'écarter de l'étoile : piquer, avancer (plus longtemps s'il fait chaud), cabrer
-    #    d'autant pour revenir dans l'axe d'arrivée, vers le système suivant
+    _ELOIGNEMENT.reinitialiser()            # nouveau système, nouvelle étoile
+
+    # 1. S'écarter de l'étoile : piquer, avancer (plus longtemps s'il fait chaud, moins si
+    #    l'écope montre qu'on s'éloigne déjà), cabrer d'autant pour revenir dans l'axe
+    #    d'arrivée, vers le système suivant. Le départ anticipé exige l'écran lisible :
+    #    c'est lui qui vérifie ensuite que l'étoile ne masque pas la cible.
     if face_etoile:
         await logs.annoncer("Voyage : dégagement de l'étoile")
-        if not await _ecart(dire, macros.VOYAGE_DUREE_AVANCE, macros.VOYAGE_DUREE_AVANCE_MAX):
+        if not await _ecart(dire, macros.VOYAGE_DUREE_AVANCE, macros.VOYAGE_DUREE_AVANCE_MAX,
+                            anticiper=ecran_lisible):
             return False
 
     # 2. Pas de FSD tant que l'étoile est dans l'axe ou que le vaisseau chauffe
@@ -1464,13 +1526,17 @@ async def _un_saut(dire, face_etoile, evenements):
     if not await _attendre_voie_libre(dire):
         return False
 
-    # 3. Voie libre : lancer le FSD
+    # 3. Voie libre : lancer le FSD... sauf si le commandant l'a déjà fait (touche J) :
+    #    un 2e appui annulerait sa charge
     await attendre(lambda: not drapeau("fsd_refroid"), 60)
-    await appuyer("saut")
-    if not await attendre(lambda: drapeau("fsd_charge") or parti(), 3):
-        await logs.annoncer(sans_reaction("Voyage : FSD", "saut"), "alerte")
-        await dire("macro_echec", "refus")
-        return False
+    if drapeau("fsd_charge") or parti():
+        await logs.annoncer("Voyage : FSD déjà en charge, je n'y touche pas")
+    else:
+        await appuyer("saut")
+        if not await attendre(lambda: drapeau("fsd_charge") or parti(), 3):
+            await logs.annoncer(sans_reaction("Voyage : FSD", "saut"), "alerte")
+            await dire("macro_echec", "refus")
+            return False
     debut_charge = time.monotonic()
 
     # 4. Le saut part tout seul une fois chargé et aligné
@@ -1479,14 +1545,28 @@ async def _un_saut(dire, face_etoile, evenements):
         await logs.annoncer("Voyage : aligne-toi sur la cible (point plein au centre de la "
                             "boussole), le saut partira tout seul", "attention")
         await dire("voyage_alignement")
-        fin, sans_charge = time.monotonic() + 300, None
+        fin, sans_charge, chargeait, avortees = time.monotonic() + 300, None, True, 0
         while not parti() and time.monotonic() < fin:
             if drapeau("interdiction"):
                 await _voyage_interrompu(dire)
                 return False
+            charge = drapeau("fsd_charge")
+            if chargeait and not charge and not parti():
+                # Le jeu n'écrit pas « cible obstruée » : une charge qui s'arrête sans saut,
+                # c'est une cible masquée (étoile, planète, station) ou hors de l'axe.
+                avortees += 1
+                devant = await asyncio.to_thread(ecran.etoile_devant)
+                cause = ("l'étoile masque la cible" if devant else
+                         "cible masquée par une planète ou une station, ou hors de l'axe")
+                await logs.annoncer(f"Voyage : charge du FSD interrompue sans saut ({cause}). "
+                                    "Contourne ou aligne-toi, je relance dès que possible",
+                                    "attention")
+                if avortees == 1:
+                    await dire("voyage_alignement")
+            chargeait = charge
             # Charge annulée (cible masquée, trop long...) : on relance, sans jamais
             # appuyer pendant une charge (un 2e appui l'annulerait).
-            if drapeau("fsd_charge") or drapeau("fsd_refroid"):
+            if charge or drapeau("fsd_refroid"):
                 sans_charge = None
             elif sans_charge is None:
                 sans_charge = time.monotonic()
