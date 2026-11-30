@@ -2,6 +2,7 @@ Nouveautés de la prochaine version : montrées dans la fenêtre « Mise à jour
 Seules les lignes qui commencent par « - » sont reprises (12 au plus). Après avoir publié
 la version, efface-les et écris celles de la suivante.
 
+- Nouvelle version « Installer COVAS AMD.exe » : la reconnaissance vocale tourne sur les cartes AMD Radeon (Vulkan).
 - Le COVAS se met à jour tout seul, avec ton accord : Mettre à jour, Plus tard ou Ignorer.
 - « Covas, il nous reste combien de sauts ? » : il répond avec le nombre exact.
 - « Covas, combien de sauts avec le carburant ? » : nombre de sauts possibles avec le réservoir.

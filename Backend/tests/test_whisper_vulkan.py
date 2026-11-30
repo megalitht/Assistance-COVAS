@@ -88,6 +88,13 @@ class TestChoixAmd(unittest.TestCase):
         self.assertEqual(whisper.lire_cartes_amd("NVIDIA GeForce RTX 3070\nIntel(R) UHD Graphics"), [])
 
 
+class TestEditionAmd(unittest.TestCase):
+    def test_edition_amd_connue(self):
+        from module import edition
+        self.assertTrue(edition.EDITIONS["amd"]["voix"])
+        self.assertEqual(edition.EDITIONS["amd"]["nom"], "COVAS AMD")
+
+
 class TestServeurVulkan(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

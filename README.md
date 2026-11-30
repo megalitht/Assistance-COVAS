@@ -11,7 +11,8 @@ COVAS est un assistant vocal de bord pour **Elite Dangerous**, écrit en Python.
 | Ta carte graphique | Fichier(s) à télécharger | Taille |
 |---|---|---|
 | 🟢 **NVIDIA RTX** (2060, 3070, 4070…) — le plus juste | `Installer COVAS RTX.exe` **+** `Installer COVAS RTX-1.bin` **+** `Installer COVAS RTX-2.bin` (les trois dans le même dossier) | 3,0 Go |
-| 🟡 **GTX** (970, 1060, 1660…), **AMD** ou **Intel** — léger et rapide (AMD sur carte graphique : voir ci-dessous) | `Installer COVAS GTX.exe` | 1,6 Go |
+| 🔴 **AMD Radeon** (RX 6600, 7800…) — reconnaissance vocale sur la carte (Vulkan) | `Installer COVAS AMD.exe` | ≈ 1,5 Go |
+| 🟡 **GTX** (970, 1060, 1660…) ou **Intel** — léger et rapide | `Installer COVAS GTX.exe` | 1,6 Go |
 | ⚪ **Sans reconnaissance vocale** — alertes, interface, boutons | `Installer COVAS Alertes.exe` | 0,1 Go |
 
 Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le meilleur réglage. Mode d'emploi complet : [`distribution/LISEZ-MOI.txt`](distribution/LISEZ-MOI.txt).
@@ -44,7 +45,7 @@ Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le 
 
 ### Carte AMD (RX 6000 / 7000…) — reconnaissance vocale en Vulkan
 
-Sans NVIDIA, si une carte AMD est détectée **et** que `Backend/module/modele_vocal_vulkan/` contient `whisper-server.exe` et les modèles GGML, le COVAS fait tourner Whisper sur la carte avec **whisper.cpp (Vulkan)**, sinon sur le processeur. Pour préparer ce dossier : `python distribution/preparer_vulkan.py` (compile whisper.cpp avec Vulkan, télécharge `ggml-large-v3-turbo-q5_0` et `ggml-small-q5_1`). Le réglage est mesuré au premier lancement (grand modèle → petit modèle → processeur) ; `data/config.toml` `[voix] profil = "amd"` force ce moteur, `"processeur"` le désactive. Les installateurs ne l'embarquent pas encore.
+Sans NVIDIA, si une carte AMD est détectée **et** que `Backend/module/modele_vocal_vulkan/` contient `whisper-server.exe` et les modèles GGML, le COVAS fait tourner Whisper sur la carte avec **whisper.cpp (Vulkan)**, sinon sur le processeur. Pour préparer ce dossier : `python distribution/preparer_vulkan.py` (compile whisper.cpp avec Vulkan, télécharge `ggml-large-v3-turbo-q5_0` et `ggml-small-q5_1`). Le réglage est mesuré au premier lancement (grand modèle → petit modèle → processeur) ; `data/config.toml` `[voix] profil = "amd"` force ce moteur, `"processeur"` le désactive. L'installateur `Installer COVAS AMD.exe` l'embarque.
 
 ### Dépendances Python
 
@@ -108,12 +109,13 @@ Au démarrage, le COVAS vérifie le serveur d'interface, le dossier des journaux
 "CONSTRUIRE APPLICATION.bat" --installateur
 ```
 
-Fabrique `Application/COVAS/COVAS.exe` puis trois installateurs (`distribution/covas.iss`, Inno Setup 6) :
+Fabrique `Application/COVAS/COVAS.exe` puis quatre installateurs (`distribution/covas.iss`, Inno Setup 6) :
 
 | Installateur | Contenu |
 |---|---|
 | `Installer COVAS RTX.exe` | grand modèle + petit modèle de secours (cartes RTX) |
-| `Installer COVAS GTX.exe` | petit modèle seulement (GTX 10xx/16xx/9xx, AMD, Intel) |
+| `Installer COVAS GTX.exe` | petit modèle seulement (GTX 10xx/16xx/9xx, Intel) |
+| `Installer COVAS AMD.exe` | whisper.cpp Vulkan + grand modèle compressé + petit modèle de secours (cartes AMD ; demande `distribution/preparer_vulkan.py` avant la construction) |
 | `Installer COVAS Alertes.exe` | sans reconnaissance vocale : alertes, interface, boutons, phrases tapées |
 
 `--edition gtx` n'en fabrique qu'un. La version installée est écrite dans `data/edition.json` (`module/edition.py`) ; les bibliothèques NVIDIA ne sont copiées que pour une carte NVIDIA utilisable. Le mode d'emploi pour les joueurs est `distribution/LISEZ-MOI.txt`.
@@ -126,7 +128,7 @@ Les COVAS installés regardent au lancement la dernière publication GitHub (Rel
 2. `"CONSTRUIRE APPLICATION.bat" --installateur` : en plus des trois installateurs, il fabrique `COVAS-mise-a-jour.exe` (mise à jour légère, ~0,1 Go : tout sauf les modèles vocaux et NVIDIA) et `covas-version.json`. Le numéro de version est la date et l'heure de construction (`2026.12.05.1430`).
 3. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version, et joins **tous** les fichiers listés à la fin de la construction, `covas-version.json` compris.
 
-Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
+Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, AMD, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
 
 ### Studio vocal seul
 

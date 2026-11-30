@@ -3,17 +3,20 @@ construire_application.py — Fabrique l'application COVAS à partager : Applica
 
     CONSTRUIRE APPLICATION.bat           (à la racine du projet)
     CONSTRUIRE APPLICATION.bat --installateur   (+ les installateurs et la mise à jour, à publier)
-    CONSTRUIRE APPLICATION.bat --installateur --edition gtx    (un seul : rtx, gtx, alertes ou maj)
+    CONSTRUIRE APPLICATION.bat --installateur --edition gtx    (un seul : rtx, gtx, amd, alertes ou maj)
     CONSTRUIRE APPLICATION.bat --zip            (+ Application/COVAS.zip)
 
-Trois installateurs (distribution/covas.iss, Inno Setup 6), un par version (module/edition.py) :
+Quatre installateurs (distribution/covas.iss, Inno Setup 6), un par version (module/edition.py) :
   « Installer COVAS RTX.exe »     grand modèle vocal (le plus juste) + petit modèle de secours ;
                                   coupé en .exe + .bin (GitHub refuse les fichiers de plus de 2 Go) ;
   « Installer COVAS GTX.exe »     petit modèle seulement : cartes plus anciennes (GTX 10xx, 16xx,
                                   9xx) ou PC sans carte NVIDIA, téléchargement bien plus léger ;
+  « Installer COVAS AMD.exe »     carte AMD (RX 6000/7000...) : whisper.cpp en Vulkan (grand modèle
+                                  compressé sur la carte) + petit modèle de secours ; sans NVIDIA.
+                                  Demande d'avoir lancé distribution/preparer_vulkan.py avant ;
   « Installer COVAS Alertes.exe » sans reconnaissance vocale : alertes, interface et boutons.
-Les bibliothèques NVIDIA ne sont installées que si une carte NVIDIA est détectée. Les trois versions
-s'installent au même endroit : en lancer une autre remplace la précédente (réglages gardés).
+Les bibliothèques NVIDIA ne sont installées que si une carte NVIDIA est détectée (jamais en version
+AMD). Les quatre versions s'installent au même endroit : en lancer une autre remplace la précédente (réglages gardés).
 
 Mises à jour (Backend/module/mise_a_jour.py) : chaque construction reçoit un numéro de version (date et
 heure : 2026.12.05.1430), écrit dans Backend/data/version.json avec l'empreinte du « socle » (modèles
@@ -63,6 +66,7 @@ VERSION = os.path.join(CONTENU, "data", "version.json")     # lu par Backend/mod
 VERSION_PUBLIEE = os.path.join(SORTIE, "covas-version.json")  # à joindre à la publication GitHub
 MISE_A_JOUR = "COVAS-mise-a-jour.exe"
 MODELES = ["modele_vocal_turbo", "modele_vocal_fr"]
+VULKAN = "modele_vocal_vulkan"                   # whisper-server (Vulkan) + modèles GGML : preparer_vulkan.py
 NVIDIA = ["cublas", "cudnn", "cuda_nvrtc"]       # bibliothèques de Whisper sur carte graphique
 NVIDIA_INUTILES = {"nvblas64_12.dll"}
 
@@ -129,6 +133,12 @@ def fichiers():
             _copier(source, os.path.join(CONTENU, "module", nom), caches)
         else:
             print(f"Attention : modèle {nom} absent, l'application s'en passera.")
+    # Reconnaissance vocale AMD : whisper-server (Vulkan) et modèles GGML
+    vulkan = os.path.join(BACKEND, "module", VULKAN)
+    if os.path.isfile(os.path.join(vulkan, "whisper-server.exe")):
+        _copier(vulkan, os.path.join(CONTENU, "module", VULKAN), caches)
+    else:
+        print(f"Attention : {VULKAN} absent (distribution/preparer_vulkan.py) : pas de version AMD.")
     # Bibliothèques NVIDIA (chargées par module/son/whisper.py)
     for nom in NVIDIA:
         source = os.path.join(_site_packages(), "nvidia", nom, "bin")
@@ -159,7 +169,7 @@ def _iscc():
     raise SystemExit("Inno Setup 6 introuvable : winget install JRSoftware.InnoSetup")
 
 
-EDITIONS = {"rtx": "RTX", "gtx": "GTX", "alertes": "Alertes",       # voir module/edition.py
+EDITIONS = {"rtx": "RTX", "gtx": "GTX", "amd": "AMD", "alertes": "Alertes",       # voir module/edition.py
             "maj": "Mise à jour"}                                    # mise à jour légère
 
 
@@ -170,7 +180,7 @@ def socle():
     """Empreinte de ce que la mise à jour légère ne contient pas (modèles vocaux, bibliothèques
     NVIDIA) : noms et tailles des fichiers. Si elle change, il faut l'installateur complet."""
     h = hashlib.sha256()
-    for dossier in [os.path.join(CONTENU, "module", nom) for nom in MODELES] + [os.path.join(CONTENU, "nvidia")]:
+    for dossier in [os.path.join(CONTENU, "module", nom) for nom in MODELES + [VULKAN]] + [os.path.join(CONTENU, "nvidia")]:
         for racine, _, noms in sorted(os.walk(dossier)):
             for nom in sorted(noms):
                 chemin = os.path.join(racine, nom)
@@ -256,6 +266,8 @@ def publier_version(editions):
 
 
 def installateur(edition):
+    if edition == "amd" and not os.path.isfile(os.path.join(CONTENU, "module", VULKAN, "whisper-server.exe")):
+        raise SystemExit("Version AMD : lance d'abord distribution/preparer_vulkan.py (whisper-server + modèles).")
     subprocess.run([_iscc(), f"/DSource={APPLI}", f"/DVersion={lire_version()['version']}",
                     f"/DEdition={edition}", f"/DNomEdition={EDITIONS[edition]}",
                     os.path.join(ICI, "covas.iss")], check=True)
@@ -263,15 +275,19 @@ def installateur(edition):
 
 
 def editions_demandees(arguments):
-    """--edition rtx,gtx (ou plusieurs --edition) ; rien : les trois."""
+    """--edition rtx,gtx (ou plusieurs --edition) ; rien : toutes."""
     choisies = []
     for i, argument in enumerate(arguments):
         if argument == "--edition" and i + 1 < len(arguments):
             choisies += arguments[i + 1].lower().split(",")
     inconnues = [e for e in choisies if e not in EDITIONS]
     if inconnues:
-        raise SystemExit(f"Édition inconnue : {', '.join(inconnues)} (rtx, gtx, alertes ou maj)")
-    return choisies or list(EDITIONS)
+        raise SystemExit(f"Édition inconnue : {', '.join(inconnues)} (rtx, gtx, amd, alertes ou maj)")
+    if choisies:
+        return choisies
+    # Sans whisper-server (preparer_vulkan.py) la version AMD n'aurait pas de moteur vocal : on la saute
+    vulkan = os.path.isfile(os.path.join(CONTENU, "module", VULKAN, "whisper-server.exe"))
+    return [e for e in EDITIONS if e != "amd" or vulkan]
 
 
 def taille(dossier):

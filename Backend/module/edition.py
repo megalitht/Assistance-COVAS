@@ -6,6 +6,8 @@ Fichier data/edition.json, écrit par distribution/construire_application.py :
   « gtx »      reconnaissance vocale pour les cartes plus anciennes (GTX 10xx, 9xx) et les PC
                sans carte NVIDIA : grand modèle compressé si la carte le permet, sinon petit
                modèle sur le processeur ;
+  « amd »      carte AMD (RX 6600...) : petit modèle de secours + whisper.cpp en Vulkan
+               (module/modele_vocal_vulkan), grand modèle compressé sur la carte ;
   « alertes »  sans reconnaissance vocale : alertes, annonces, interface et boutons seulement
                (ni modèle vocal, ni micro). Les phrases tapées dans l'interface marchent toujours.
 Sans fichier (lancement depuis les sources) : « complete », tout est choisi automatiquement.
@@ -19,13 +21,14 @@ EDITIONS = {
     "complete": {"nom": "COVAS", "voix": True, "profil": "auto"},
     "rtx": {"nom": "COVAS RTX", "voix": True, "profil": "auto"},
     "gtx": {"nom": "COVAS GTX", "voix": True, "profil": "auto"},
+    "amd": {"nom": "COVAS AMD", "voix": True, "profil": "auto"},
     "alertes": {"nom": "COVAS Alertes", "voix": False, "profil": "processeur"},
 }
 _cache = {}
 
 
 def nom():
-    """'complete', 'rtx', 'gtx' ou 'alertes'."""
+    """'complete', 'rtx', 'gtx', 'amd' ou 'alertes'."""
     if "nom" not in _cache:
         try:
             with open(CHEMIN, encoding="utf-8") as f:
