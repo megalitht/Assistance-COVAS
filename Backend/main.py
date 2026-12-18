@@ -422,17 +422,20 @@ class CovasBackend:
             phrase = await asyncio.to_thread(ecoute.phrase, 0.5)
             if phrase is None or pause_ecoute.PAUSE.is_set():
                 continue
+            en_jeu = jeu_au_premier_plan()          # diagnostic : temps de réponse en jeu / hors jeu
             self.derniere_voix = time.monotonic()   # quelqu'un parle : pas d'initiative tout de suite
             attente = time.monotonic() - phrase.fin
             if attente > PHRASE_PERIMEE:
-                diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente)
+                diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente,
+                                  jeu=en_jeu)
                 continue
             await self.signaler_ecoute("analyse")
             texte, duree, erreur = await self.transcrire(phrase.audio)
             await self.signaler_ecoute("ecoute", derniere=texte, duree=round(duree, 2))
             if not texte or pause_ecoute.PAUSE.is_set():
                 diagnostic.phrase(phrase.duree, duree, texte,
-                                  f"erreur de transcription : {erreur}" if erreur else "rien entendu", attente)
+                                  f"erreur de transcription : {erreur}" if erreur else "rien entendu", attente,
+                                  jeu=en_jeu)
                 continue
             # « Covas » entendu de travers en tête d'un ordre clair (« Kovasse, sors le train »)
             if not phrase.appel and not contient_reveil(texte, MOTS_REVEIL):
@@ -445,7 +448,8 @@ class CovasBackend:
             # (ou si elle a été dite touche « appuyer pour parler » enfoncée).
             debut_voix = phrase.debut + capture.AVANT
             if not phrase.appel and self.a_parle_depuis(debut_voix) and not commence_par_reveil(text_min):
-                diagnostic.phrase(phrase.duree, duree, texte, "pendant que le COVAS parlait : écho ignoré", attente)
+                diagnostic.phrase(phrase.duree, duree, texte, "pendant que le COVAS parlait : écho ignoré", attente,
+                                  jeu=en_jeu)
                 continue
 
             if phrase.appel or contient_reveil(text_min, MOTS_REVEIL) or time.monotonic() < attente_ordre:
@@ -456,7 +460,7 @@ class CovasBackend:
                         await self.tts_queue.put(chemin_reveil)
                         await self.tts_queue.join()
                     attente_ordre = time.monotonic() + ATTENTE_APRES_REVEIL
-                    diagnostic.phrase(phrase.duree, duree, texte, "mot de réveil seul", attente)
+                    diagnostic.phrase(phrase.duree, duree, texte, "mot de réveil seul", attente, jeu=en_jeu)
                     continue
                 attente_ordre = 0.0
                 # Commande ou conversation (voir module/dialogue/conversation.py). La politesse est
@@ -466,9 +470,10 @@ class CovasBackend:
                 # Le COVAS vient de poser une question : on peut lui répondre sans « Covas »
                 decision = await self.traiter_phrase(texte, reveil=False, debut_ecoute=phrase.debut)
             else:
-                diagnostic.phrase(phrase.duree, duree, texte, "sans « Covas » : ignorée", attente)
+                diagnostic.phrase(phrase.duree, duree, texte, "sans « Covas » : ignorée", attente,
+                                  jeu=en_jeu)
                 continue
-            diagnostic.phrase(phrase.duree, duree, texte, _resume_decision(decision), attente)
+            diagnostic.phrase(phrase.duree, duree, texte, _resume_decision(decision), attente, jeu=en_jeu)
 
     async def boucle_principale(self):
         self.taches = set()
@@ -496,6 +501,18 @@ class CovasBackend:
         if ecoute is not None:
             ecoute.vider()              # ce qui a été dit pendant le démarrage n'est pas un ordre
         await self.boucle_ecoute()
+
+
+def jeu_au_premier_plan():
+    """True si Elite Dangerous a le clavier (Windows lui donne alors la priorité sur la carte
+    graphique), False sinon, None si on ne peut pas savoir (hors Windows, essais)."""
+    test = getattr(macros, "jeu_au_premier_plan", None)
+    if test is None or os.name != "nt":
+        return None
+    try:
+        return bool(test())
+    except Exception:
+        return None
 
 
 def commence_par_reveil(texte):

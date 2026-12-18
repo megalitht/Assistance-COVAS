@@ -142,6 +142,16 @@ Les COVAS installés regardent au lancement la dernière publication GitHub (Rel
 
 Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, AMD, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
 
+### Faire tester une version à un joueur (sans la proposer aux autres)
+
+Les COVAS installés ne regardent que la dernière publication **officielle** (`releases/latest` de l'API GitHub), qui ne compte jamais les *pre-releases*. Une version de test publiée en *pre-release* n'est donc proposée à personne :
+
+1. Sur la branche à tester : `"CONSTRUIRE APPLICATION.bat" --installateur --edition maj` (seulement la mise à jour légère, ~0,1 Go). Ne vide pas `distribution/NOUVEAUTES.txt` : il servira à la vraie version.
+2. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version affiché, cocher **Set as a pre-release**, joindre `Application/COVAS-mise-a-jour.exe`.
+3. Envoyer au joueur le lien de cette publication et `distribution/TEST-JOUEUR.txt` (protocole : jeu fermé, puis en jeu, et les fichiers à renvoyer).
+
+Le rapport `diagnostic.txt` donne alors les temps de transcription **en jeu et hors jeu** (jeu au premier plan ou non), la carte, son pilote, la priorité obtenue et les allègements. Quand la vraie version sortira, plus récente, le COVAS du joueur la proposera comme d'habitude.
+
 ### Studio vocal seul
 
 **`STUDIO VOCAL.bat`** ouvre le studio dans sa propre fenêtre. Pendant que le studio est ouvert, l'écoute du COVAS est en pause.

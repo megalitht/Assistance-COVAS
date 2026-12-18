@@ -345,6 +345,47 @@ class Transcription(unittest.TestCase):
 
 
 # =====================================================================
+#  RAPPORT DE DIAGNOSTIC : EN JEU / HORS JEU
+# =====================================================================
+class DiagnosticEnJeu(unittest.TestCase):
+    def setUp(self):
+        from module import diagnostic
+        self.diagnostic = diagnostic
+        self.correctif = mock.patch.object(diagnostic, "ecrire_bientot", lambda *a: None)
+        self.correctif.start()
+        self.avant = (list(diagnostic._phrases), {k: list(v) for k, v in diagnostic._temps.items()})
+        diagnostic._phrases.clear()
+        for liste in diagnostic._temps.values():
+            liste.clear()
+
+    def tearDown(self):
+        self.diagnostic._phrases.clear()
+        self.diagnostic._phrases.extend(self.avant[0])
+        for cle, valeurs in self.avant[1].items():
+            self.diagnostic._temps[cle][:] = valeurs
+        self.correctif.stop()
+
+    def test_resume_en_jeu_et_hors_jeu(self):
+        d = self.diagnostic
+        for temps in (0.3, 0.4, 0.35):
+            d.phrase(1.5, temps, "Covas, quelle heure est-il ?", "conversation heure", jeu=False)
+        for temps in (1.2, 2.5, 3.1, 0.9):
+            d.phrase(1.5, temps, "Covas, sors le train", "commande train_atterrissage", jeu=True)
+        d.phrase(1.5, 0.0, "", "abandonnée", jeu=True)                  # sans transcription : pas comptée
+        texte = d.texte()
+        self.assertIn("en jeu (jeu au premier plan) : 4 phrases, médiane 1,85 s, maximum 3,10 s, "
+                      "plus de 2 s : 2", texte)
+        self.assertIn("hors jeu : 3 phrases, médiane 0,35 s, maximum 0,40 s, plus de 2 s : 0", texte)
+        self.assertIn("· 2.50 s · en jeu · « Covas, sors le train » -> commande train_atterrissage", texte)
+
+    def test_lieu_inconnu(self):
+        self.diagnostic.phrase(1.0, 0.2, "Covas", "mot de réveil seul")
+        texte = self.diagnostic.texte()
+        self.assertIn("· 0.20 s · ? · « Covas »", texte)
+        self.assertNotIn("Temps de transcription de la session", texte)
+
+
+# =====================================================================
 #  PRIORITÉ SUR LA CARTE (Windows)
 # =====================================================================
 class Priorite(unittest.TestCase):

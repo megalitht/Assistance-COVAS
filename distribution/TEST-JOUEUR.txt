@@ -1,0 +1,86 @@
+COVAS — VERSION DE TEST POUR CARTES RTX 2060 / 3060
+==================================================
+
+Merci de tester ! Cette version doit régler le COVAS qui ne répond pas (ou très lentement)
+une fois en jeu, sur des cartes NVIDIA comme la RTX 2060 ou la RTX 3060.
+Compte environ 15 minutes.
+
+
+AVANT DE COMMENCER (1 minute)
+-----------------------------
+- Le COVAS RTX doit déjà être installé sur ton PC.
+- Ouvre le dossier du COVAS : tape dans la barre d'adresse de l'Explorateur
+      %LOCALAPPDATA%\Programs\COVAS\Backend\data
+  Si tu y trouves diagnostic.txt et covas.log, COPIE-LES dans un autre dossier (sur le
+  Bureau par exemple) : ils montrent le problème avec l'ancienne version, et la version
+  de test va les remplacer.
+
+
+1. INSTALLER LA VERSION DE TEST
+-------------------------------
+- Ferme le COVAS.
+- Lance « COVAS-mise-a-jour.exe » (le fichier qu'on t'a envoyé).
+  Windows peut afficher « Windows a protégé votre ordinateur » : clique sur
+  « Informations complémentaires », puis « Exécuter quand même ».
+- Tes réglages (micro, touches, énergie...) sont gardés.
+
+
+2. JEU FERMÉ (3 minutes)
+------------------------
+- Lance le COVAS et clique sur le bouton au centre. Ce premier démarrage refait la mesure
+  de vitesse de ton PC : il peut prendre une minute.
+- Si un message s'affiche en orange (pilote NVIDIA, processeur...), note-le.
+- Dis ces phrases, en attendant la réponse entre chaque (elles n'appuient sur aucune
+  touche, sans danger jeu fermé) :
+      « Covas, quelle heure est-il ? »
+      « Covas, qui es-tu ? »
+      « Covas, raconte-moi une blague »
+      « Covas, quelle heure est-il ? »
+      « Covas, qui es-tu ? »
+
+
+3. EN JEU (10 minutes) : LE PLUS IMPORTANT
+------------------------------------------
+- Laisse le COVAS ouvert et lance Elite Dangerous comme d'habitude, avec les MÊMES
+  réglages graphiques que quand le problème arrivait. Ne limite pas encore les images
+  par seconde.
+- Une fois dans ton vaisseau (à la station ou en vol), le jeu au premier plan, joue
+  normalement et dis une quinzaine de phrases, par exemple :
+      « Covas, sors le train »            « Covas, rentre le train »
+      « Covas, allume les phares »        « Covas, éteins-les »
+      « Covas, quelle heure est-il ? »    « Covas, il reste combien de carburant ? »
+      « Covas, énergie aux moteurs »      « Covas, comment va le vaisseau ? »
+- Note à chaque fois si le COVAS répond, et à peu près en combien de temps :
+  tout de suite / 1 à 2 secondes / plus / jamais.
+- Si le journal de bord affiche « Reconnaissance vocale allégée », c'est normal : le COVAS
+  s'adapte à ta carte. Dis encore 5 ou 6 phrases après ce message.
+- Si le COVAS ne répond toujours pas, ou très lentement : limite les images par seconde
+  dans les options graphiques du jeu (limite d'images, ou synchronisation verticale),
+  dis encore 5 phrases et note si ça change.
+
+
+4. ENVOYER LES RÉSULTATS
+------------------------
+- Ferme le COVAS (bouton Quitter), puis le jeu.
+- Envoie ces trois fichiers du dossier %LOCALAPPDATA%\Programs\COVAS\Backend\data :
+      diagnostic.txt     covas.log     voix_reglage.json
+  et les anciens diagnostic.txt / covas.log si tu les avais copiés au début.
+- Et réponds en quelques mots :
+    1. En jeu, le COVAS a-t-il répondu ? Toujours, parfois, jamais ?
+    2. Le temps de réponse te paraissait-il correct ?
+    3. Le jeu a-t-il saccadé au moment où tu parlais au COVAS ?
+       (la version de test fait passer le COVAS devant le jeu sur la carte graphique,
+       pendant une fraction de seconde)
+    4. Avais-tu Discord, NVIDIA Broadcast ou un autre logiciel de micro ouvert ?
+    5. Tu parles dans le micro d'un casque, ou un micro séparé ?
+
+Le rapport diagnostic.txt dit tout seul quelle carte et quel pilote tu as, et le temps
+de réponse du COVAS en jeu et hors jeu. Il ne contient ni ton nom de commandant, ni tes
+systèmes : seulement ce que tu as dit au COVAS.
+
+
+REVENIR À LA VERSION NORMALE
+----------------------------
+Rien à faire : quand la prochaine version officielle sortira, le COVAS te la proposera
+au lancement, comme d'habitude. Si la version de test pose un vrai problème, relance
+« COVAS-mise-a-jour.exe » de la dernière version officielle (page des téléchargements).
