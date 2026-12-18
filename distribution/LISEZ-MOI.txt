@@ -119,6 +119,18 @@ SI ÇA NE MARCHE PAS
 - Le COVAS met du temps à répondre : passe la souris sur « Micro : écoute », le temps
   de réponse moyen s'affiche. Plus d'une seconde et demie ? Essaie la version GTX, ou
   la touche « appuyer pour parler » (le COVAS ne traite plus tes conversations Discord).
+- Le COVAS répond hors du jeu, mais plus (ou très lentement) une fois en jeu (carte
+  RTX 2060, 3060... que le jeu occupe à fond) :
+    - Il s'adapte tout seul : si ses réponses traînent, il essaie un modèle vocal plus
+      léger, garde celui qui va le plus vite et le retient pour la suite. Le journal de
+      bord affiche alors « Reconnaissance vocale allégée ».
+    - Limite les images par seconde du jeu (options graphiques : limite d'images par
+      seconde, ou synchronisation verticale) : la carte garde de la marge pour le COVAS.
+    - Au démarrage, le COVAS peut dire que le PILOTE NVIDIA est trop ancien : mets-le à
+      jour (site de NVIDIA, ou l'application NVIDIA / GeForce Experience), puis relance
+      le COVAS. Sinon, il écoute sur le processeur, plus lent en jeu.
+    - Pour qu'il refasse sa mesure de vitesse (après avoir changé de carte ou réglé le
+      jeu) : supprime le fichier voix_reglage.json (même dossier que covas.log).
 - Pour tout problème : clique sur « Micro : écoute » en haut à gauche. Le RAPPORT DE
   DIAGNOSTIC s'ouvre (diagnostic.txt) : envoie-le à la personne qui t'a donné le
   COVAS, avec le fichier covas.log qui est dans le même dossier. Pour trouver ce

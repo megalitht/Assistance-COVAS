@@ -831,6 +831,20 @@ def _par_jetons(texte_norm, commande, cle_sujet, score_sujet, question, actions,
     return None
 
 
+def ordre_clair(texte, actions, ignorees=()):
+    """Ordre compris sans à-peu-près : un mot-clé entendu tel quel (« sors le train »), ou une règle
+    de jetons d'au moins deux groupes (objet + sens : « descends les roues »). Ni une question, ni un
+    mot approché. Sert à reconnaître un « Covas » entendu de travers (comprehension.reveil_approche)."""
+    texte_norm = _normaliser_question(texte)
+    if est_question(texte_norm) or texte.rstrip().endswith("?"):
+        return False
+    if trouver_action_detail(texte, actions, ignorees).exacte:
+        return True
+    regle = jetons.reconnaitre(texte_norm)
+    return bool(regle and regle.genre == "commande" and regle.groupes >= 2
+                and regle.cible in actions and regle.cible not in ignorees)
+
+
 def decider(texte, actions, ignorees=(), etat=None, reveil=True, echo_possible=False):
     """
     texte         : phrase entendue (politesse déjà retirée)

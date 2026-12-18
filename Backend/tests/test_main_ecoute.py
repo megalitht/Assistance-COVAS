@@ -155,6 +155,82 @@ class BoucleEcoute(unittest.TestCase):
         self.assertEqual(self.ecouter([phrase("Covas, sors le train.")], covas_parle=True), ["train_atterrissage"])
         self.assertEqual(self.ecouter([phrase("Allume les phares.", appel=True)], covas_parle=True), ["phares"])
 
+    def test_covas_entendu_de_travers_devant_un_ordre_clair(self):
+        self.assertEqual(self.ecouter([phrase("Canvas, descends les roues.")]), ["train_atterrissage"])
+        self.assertEqual(self.ecouter([phrase("Kevin, descends les roues.")]), [])
+        self.assertEqual(self.ecouter([phrase("Canvas, le train est sorti ?")]), [])     # pas un ordre
+        self.assertEqual(self.ecouter([phrase("Canvas, ouvre la soute.")]), ["soute"])
+
+    def _vrai_modele(self, recentes=()):
+        from module.son import whisper
+        tous = whisper.candidats("auto", [whisper.Carte(0, "NVIDIA GeForce RTX 3060", (8, 6), 12288)],
+                                 {0: {"float16", "int8_float16", "int8", "float32"}})
+        modele = whisper.Modele(object(), tous[0], 0.2, suite=tous[1:])
+        modele.recentes.extend(recentes)
+        return modele
+
+    def test_erreur_de_la_carte_n_arrete_plus_l_ecoute(self):
+        """CUDA out of memory pendant une phrase : réglage suivant, la MÊME phrase est réessayée,
+        l'ordre passe, et l'écoute continue pour la phrase d'après."""
+        from module.son import whisper
+        self.main.modele_vocal = ancien = self._vrai_modele()
+        nouveau = self._vrai_modele()
+        appels = []
+        textes = ["Covas, sors le train.", "Covas, allume les phares."]
+
+        def transcrire(modele, audio, prompt=""):
+            appels.append(modele)
+            if modele is ancien:
+                raise RuntimeError("CUDA failed with error out of memory")
+            return textes.pop(0), 0.2
+
+        allegements = []
+
+        def alleger(modele, raison, pour_erreur=False, signaler=None):
+            allegements.append((modele, pour_erreur))
+            return nouveau
+
+        self.main.ecoute = FausseEcoute([phrase(""), phrase("")])
+        backend = self.main.CovasBackend()
+
+        async def scenario():
+            backend.taches = set()
+            macros = asyncio.create_task(backend.tache_execution_macros())
+            try:
+                await backend.boucle_ecoute()
+            except asyncio.CancelledError:
+                pass
+            await backend.action_queue.join()
+            macros.cancel()
+
+        with mock.patch.object(whisper, "transcrire", transcrire), mock.patch.object(whisper, "alleger", alleger), \
+                mock.patch.object(whisper, "etat_carte", lambda choix: None), \
+                mock.patch.object(self.main.diagnostic, "ecrire"):
+            asyncio.run(scenario())
+        self.assertEqual(allegements, [(ancien, True)])
+        self.assertEqual(appels, [ancien, nouveau, nouveau])
+        self.assertIs(self.main.modele_vocal, nouveau)
+        self.assertEqual([a for a, _ in self.lancees], ["train_atterrissage", "phares"])
+
+    def test_reponses_lentes_en_jeu_allegent_le_modele(self):
+        from module.son import whisper
+        self.main.modele_vocal = ancien = self._vrai_modele([3.1, 2.7, 0.5, 4.0])
+        nouveau = self._vrai_modele()
+        raisons = []
+
+        def alleger(modele, raison, pour_erreur=False, signaler=None):
+            raisons.append((raison, pour_erreur))
+            return nouveau
+
+        with mock.patch.object(whisper, "alleger", alleger), \
+                mock.patch.object(whisper, "etat_carte", lambda choix: "occupée à 99 %"):
+            self.assertEqual(self.ecouter([phrase("Covas, sors le train.")]), ["train_atterrissage"])
+        self.assertEqual(len(raisons), 1)
+        self.assertFalse(raisons[0][1])
+        self.assertIn("3,1, 2,7, 0,5, 4,0 s", raisons[0][0])
+        self.assertIn("occupée à 99 %", raisons[0][0])
+        self.assertIsNot(self.main.modele_vocal, ancien)
+
     def test_bouton_de_l_interface_note_au_diagnostic(self):
         backend = self.main.CovasBackend()
         notes = []

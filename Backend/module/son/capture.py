@@ -10,7 +10,9 @@ perdait son début (« Covas » compris). Ici :
     trame de 32 ms) repère le début et la fin de chaque phrase, quel que soit le volume du micro
     (un seuil d'énergie, lui, coupait les micros réglés trop bas) ;
   - chaque phrase garde 0,35 s d'audio AVANT le début détecté : la première syllabe n'est plus mangée ;
-  - le volume de la phrase est remis à niveau avant Whisper (micro trop faible).
+  - le volume de la phrase est remis à niveau avant Whisper (micro trop faible) ;
+  - le fil d'écoute passe « au-dessus de la normale » (Windows, module/son/priorite.py) : quand le
+    jeu charge le processeur, il ne perd plus de morceaux du micro.
 
 Option « appuyer pour parler » (Réglages > Son) : seule la voix dite touche enfoncée compte, sans
 « Covas ». Pratique quand on parle sur Discord en jouant.
@@ -29,7 +31,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from module import config
-from module.son import audio
+from module.son import audio, priorite
 from module.son import ecoute as pause_ecoute
 
 _log = logging.getLogger(__name__)
@@ -279,6 +281,7 @@ class Ecoute:
         self.niveau = -90.0            # dBFS de la dernière trame
         self.erreur = None
         self.decoupeur = None
+        self.priorite = False          # fil d'écoute passé « au-dessus de la normale » (Windows)
 
     # --- Lecture par main.py ---------------------------------------------
     def phrase(self, delai=None):
@@ -325,6 +328,8 @@ class Ecoute:
             self._fil.join(2)
 
     def _boucle(self):
+        # Le jeu charge le processeur : un fil d'écoute qui attend son tour perd des morceaux du micro
+        self.priorite = priorite.priorite_fil()
         while not self._arret.is_set():
             if pause_ecoute.PAUSE.is_set():
                 self.etat = "pause"

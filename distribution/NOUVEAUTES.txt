@@ -4,3 +4,9 @@ la version, efface-les et écris celles de la suivante.
 
 - Nouvelle version « Installer COVAS AMD.exe » : la reconnaissance vocale tourne sur les cartes AMD Radeon (Vulkan).
 - Version AMD : sur un PC Ryzen, la carte Radeon dédiée est utilisée, pas le graphique intégré au processeur.
+- Cartes RTX 2060, 3060, 3070... : le COVAS passe devant le jeu sur la carte graphique, il répond aussi en pleine partie.
+- Cartes de 6 et 8 Go : modèle vocal compressé (même justesse), la mémoire vidéo reste au jeu.
+- Réponses trop lentes en jeu : le COVAS passe tout seul à un modèle vocal plus léger et s'en souvient.
+- Une erreur de la carte graphique n'arrête plus l'écoute : le COVAS change de réglage et réécoute la phrase.
+- Pilote NVIDIA trop ancien : le COVAS le dit au démarrage, au lieu d'écouter lentement sur le processeur sans prévenir.
+- Compréhension : des ordres courts bien entendus ne sont plus jetés, et un « Covas » mal entendu devant un ordre clair compte.

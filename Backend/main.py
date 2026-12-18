@@ -31,8 +31,9 @@ from module import config, diagnostic, edition
 from module.interface import reglages
 from module.interface import serveur_ws
 from module.interface.serveur_ws import demarrer_serveur_web
-from module.dialogue.comprehension import contient_reveil, est_reveil_seul, normaliser, vocabulaire_pour_whisper
-from module.son import capture
+from module.dialogue.comprehension import (contient_reveil, est_reveil_seul, normaliser, reveil_approche,
+                                          vocabulaire_pour_whisper)
+from module.son import capture, priorite
 
 _log = logging.getLogger(__name__)
 
@@ -121,8 +122,16 @@ def initialiser(progression=None):
     modele_vocal = whisper.charger(lambda texte: _signaler(progression, texte))
     choix = modele_vocal.choix
     diagnostic.noter("Modèle vocal", reglage=choix.resume(), raison=choix.raison,
+                     carte=modele_vocal.description_carte(),
+                     priorite_sur_la_carte=priorite.etat_gpu() or "non demandée",
                      essai_de_vitesse=f"{modele_vocal.essai:.2f} s",
-                     essais_rejetes="; ".join(choix.secours) or "aucun")
+                     essais_rejetes="; ".join(choix.secours) or "aucun",
+                     allege_en_jeu=modele_vocal.allegement or "non")
+    etat = whisper.etat_carte(choix)
+    if etat:
+        diagnostic.noter("Modèle vocal", carte_au_demarrage=etat)
+    if getattr(modele_vocal.model, "etat_priorite", None):     # whisper-server (cartes AMD)
+        diagnostic.noter("Modèle vocal", priorite_de_whisper_server=modele_vocal.model.etat_priorite)
     if choix.device == "cpu":
         _signaler(progression, f"Reconnaissance vocale sur le processeur ({choix.raison})", "attention")
     PROMPT_WHISPER = vocabulaire_pour_whisper(barks)
@@ -143,6 +152,7 @@ class CovasBackend:
         self.phrases_en_cours = 0       # phrases du commandant en cours de traitement
         self.derniere_voix = 0.0        # fin de la dernière phrase entendue au micro (même pas pour lui)
         self.etat_ecoute = None
+        self.panne_annoncee = False     # modèle vocal en panne sans réglage de rechange : dit une fois
 
     async def tache_lecture_audio(self):
         while True:
@@ -284,6 +294,9 @@ class CovasBackend:
             problemes.append("fichier de touches du jeu (.binds) introuvable")
         if ecoute is not None and ecoute.etat == "erreur":
             problemes.append(f"micro inaccessible ({ecoute.erreur})")
+        conseil = getattr(getattr(modele_vocal, "choix", None), "conseil", None)
+        if conseil:                         # pilote NVIDIA trop ancien : reconnaissance sur le processeur
+            problemes.append(f"Reconnaissance vocale sur le processeur, plus lente en jeu. {conseil}.")
         if await asyncio.to_thread(macros.jeu_administrateur):
             problemes.append("Elite Dangerous est lancé en administrateur : Windows bloque les touches "
                              "du COVAS. Relance le jeu normalement (ou le COVAS en administrateur).")
@@ -292,7 +305,9 @@ class CovasBackend:
         if ecoute is not None:
             son = reglages.audio()
             diagnostic.noter("Micro", nom=ecoute.micro or "?", taux=f"{ecoute.taux} Hz", etat=ecoute.etat,
-                             sensibilite=f"{son['sensibilite']} %", appuyer_pour_parler=son["parler"] or "non")
+                             sensibilite=f"{son['sensibilite']} %", appuyer_pour_parler=son["parler"] or "non",
+                             priorite_du_fil="au-dessus de la normale" if getattr(ecoute, "priorite", False)
+                             else "normale")
 
         reseau = serveur_ws.infos_second_ecran()
         if reseau["actif"] and not serveur_web.done():
@@ -325,6 +340,8 @@ class CovasBackend:
             latence = modele_vocal.latence_moyenne()
             if latence is not None:
                 message["latence"] = round(latence, 2)
+            if getattr(modele_vocal, "allegement", None):
+                message["allege"] = modele_vocal.allegement
         message.update(details)
         serveur_ws.retenir_ecoute(message)
         await serveur_ws.envoyer_donnees_web(message)
@@ -340,12 +357,68 @@ class CovasBackend:
                                        "parole" if ecoute.decoupeur and ecoute.decoupeur.en_phrase else "ecoute")
             await asyncio.sleep(0.5)
 
+    async def transcrire(self, audio):
+        """Phrase -> (texte, durée, erreur). Une erreur de la carte graphique (mémoire vidéo pleine,
+        whisper-server arrêté...) n'arrête plus l'écoute : le COVAS passe au réglage suivant et
+        réessaie la MÊME phrase, pour que l'ordre ne soit pas perdu."""
+        try:
+            texte, duree = await asyncio.to_thread(whisper.transcrire, modele_vocal, audio, PROMPT_WHISPER)
+            return texte, duree, None
+        except Exception as erreur:
+            _log.exception("Transcription impossible")
+            premiere = f"{type(erreur).__name__} : {str(erreur)[:150]}"
+        if not await self.changer_modele(f"erreur de la carte ({premiere})", pour_erreur=True):
+            return "", 0.0, premiere
+        try:
+            texte, duree = await asyncio.to_thread(whisper.transcrire, modele_vocal, audio, PROMPT_WHISPER)
+            return texte, duree, None
+        except Exception as erreur:
+            _log.exception("Transcription impossible, même avec le réglage suivant")
+            return "", 0.0, f"{type(erreur).__name__} : {str(erreur)[:150]}"
+
+    async def changer_modele(self, raison, pour_erreur=False):
+        """Passe à un réglage plus léger du modèle vocal (whisper.alleger), le dit dans l'interface
+        et le note au diagnostic. True si le modèle a changé."""
+        global modele_vocal
+        ancien = modele_vocal
+        if not isinstance(ancien, whisper.Modele):
+            return False
+        await self.signaler_ecoute("reglage")
+        etat = await asyncio.to_thread(whisper.etat_carte, ancien.choix)
+        if etat:
+            raison = f"{raison} ; carte {etat}"
+        nouveau = await asyncio.to_thread(whisper.alleger, ancien, raison, pour_erreur)
+        self.etat_ecoute = None                 # l'interface doit recevoir le nouveau réglage
+        if nouveau is None:
+            diagnostic.noter("Modèle vocal", dernier_essai_d_allegement=f"aucun réglage plus léger retenu ({raison})")
+            if pour_erreur and not self.panne_annoncee:
+                self.panne_annoncee = True
+                await logs.annoncer("Reconnaissance vocale en panne : aucun réglage du modèle vocal ne fonctionne. "
+                                    "Relance le COVAS ; si ça recommence, envoie le rapport de diagnostic.",
+                                    "attention")
+            await self.signaler_ecoute("ecoute")
+            return False
+        modele_vocal = nouveau
+        diagnostic.noter("Modèle vocal", reglage=nouveau.choix.resume(), carte=nouveau.description_carte(),
+                         essai_de_vitesse=f"{nouveau.essai:.2f} s", allege_en_jeu=nouveau.allegement)
+        await logs.annoncer(f"Reconnaissance vocale allégée : {nouveau.choix.nom_modele}, "
+                            f"{'processeur' if nouveau.choix.device == 'cpu' else 'carte graphique'} "
+                            f"({'erreur de la carte graphique' if pour_erreur else 'réponses trop lentes en jeu'})",
+                            "attention")
+        await self.signaler_ecoute("ecoute")
+        return True
+
     async def boucle_ecoute(self):
         """Phrases du micro -> Whisper -> commande ou conversation."""
         if ecoute is None:                       # édition « alertes »
             await asyncio.Future()
         attente_ordre = 0.0                      # « Covas » seul : l'ordre suivant jusqu'à cet instant
         while True:
+            # Le jeu occupe la carte au point de faire attendre le commandant : réglage plus léger,
+            # mesuré sur place (après la phrase précédente, pour ne pas retarder son ordre)
+            if whisper.trop_lent(modele_vocal) and config.valeur("voix", "alleger_en_jeu"):
+                lentes = ", ".join(f"{t:.1f}" for t in modele_vocal.recentes).replace(".", ",")
+                await self.changer_modele(f"réponses lentes en jeu : {lentes} s")
             phrase = await asyncio.to_thread(ecoute.phrase, 0.5)
             if phrase is None or pause_ecoute.PAUSE.is_set():
                 continue
@@ -355,11 +428,15 @@ class CovasBackend:
                 diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente)
                 continue
             await self.signaler_ecoute("analyse")
-            texte, duree = await asyncio.to_thread(whisper.transcrire, modele_vocal, phrase.audio, PROMPT_WHISPER)
+            texte, duree, erreur = await self.transcrire(phrase.audio)
             await self.signaler_ecoute("ecoute", derniere=texte, duree=round(duree, 2))
             if not texte or pause_ecoute.PAUSE.is_set():
-                diagnostic.phrase(phrase.duree, duree, texte, "rien entendu", attente)
+                diagnostic.phrase(phrase.duree, duree, texte,
+                                  f"erreur de transcription : {erreur}" if erreur else "rien entendu", attente)
                 continue
+            # « Covas » entendu de travers en tête d'un ordre clair (« Kovasse, sors le train »)
+            if not phrase.appel and not contient_reveil(texte, MOTS_REVEIL):
+                texte = reveil_approche(texte, barks, CLES_IGNOREES, conversation.ordre_clair) or texte
             text_min = texte.lower()
 
             # Le micro reste ouvert pendant que le COVAS parle : sur haut-parleurs, il s'entend
