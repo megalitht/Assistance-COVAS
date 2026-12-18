@@ -48,6 +48,9 @@ SECTIONS = {
 # "gtx" (grand modèle compressé, moins de mémoire vidéo), "amd" (carte AMD, whisper.cpp Vulkan) ou "processeur" (sans carte graphique).
 profil = "auto"
 carte = -1                # carte graphique à utiliser (0, 1...) ; -1 : la plus puissante
+# En jeu, la carte graphique est occupée par Elite Dangerous (RTX 2060, 3060...) :
+priorite_carte = true     # le COVAS passe devant le jeu sur la carte (réponses rapides en jeu)
+alleger_en_jeu = true     # réponses trop lentes en jeu : modèle vocal plus léger, choisi tout seul
 # Écoute du micro (pris en compte tout de suite). La sensibilité et la touche « appuyer pour
 # parler » se règlent dans l'interface : Réglages > Son.
 fin_de_phrase = 0.6       # secondes de silence qui terminent une phrase (0.4 à 1.5)

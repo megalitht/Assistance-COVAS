@@ -49,8 +49,16 @@ def _sous_programme(arguments):
         # Diagnostic sans micro : charge Whisper et écrit où il tourne (COVAS.exe --verifier-voix > voix.txt)
         logging.basicConfig(stream=sys.stdout, level=logging.WARNING)
         from module.son import whisper
+        from module.son import priorite
         modele = whisper.charger(print)
         print(f"Modèle vocal prêt : {modele.choix.resume()} (essai {modele.essai:.2f} s)")
+        print(f"  raison : {modele.choix.raison}")
+        print(f"  carte : {modele.description_carte()}")
+        print(f"  priorité sur la carte : {priorite.etat_gpu() or 'non demandée'}")
+        if whisper.etat_carte(modele.choix):
+            print(f"  état de la carte : {whisper.etat_carte(modele.choix)}")
+        if modele.allegement:
+            print(f"  allégé en jeu : {modele.allegement}")
         for essai in modele.choix.secours:
             print(f"  écarté : {essai}")
         # Détecteur de voix de l'écoute (Silero, onnxruntime) : sans lui, le COVAS ne s'active pas

@@ -47,6 +47,9 @@ CORRECTIONS = [
      r"|covers|cover|kovers|kover|cauvas|cofas"
      # entendus le 29/11/2026 (petit et grand modèle) quand on dit « Covas »
      r"|coves|coveuse|couveuse|corveuse|corvose|kovuz|covid|couvas|kovac|kovacs)\b", "covas"),
+    # Variantes d'orthographe : « Kovasse », « Cobasse », « Kovace », « Covax »... et « Co vas » en deux mots
+    (r"\b[ck]o[vb]a(?:s|ss|sse|z|ce|x)?\b", "covas"),
+    (r"\b(?:co|ko) vas\b", "covas"),
     # Seulement en tête de phrase : ce sont aussi des mots du jeu (la Corvette fédérale)
     (r"^(?:(?:he|hey|eh) )?(?:corvette|corvet|covert)\b", "covas"),
     # Divers
@@ -270,6 +273,37 @@ def est_reveil_seul(texte: str, mots_reveil) -> bool:
     restant = [mot for mot in restant.split() if mot not in {"he", "eh", "et", "hey", "ok", "oh"}
                and _similarite(mot, "covas") < 0.8]
     return contient_reveil(texte, mots_reveil) and not restant
+
+
+# « Covas » entendu de travers en tête d'un ordre clair (« Kovasse, sors le train », « Canvas, ouvre
+# la soute ») : accepté comme appel, sans quoi l'ordre était perdu (« sans Covas : ignorée »).
+SEUIL_REVEIL_APPROCHE = 0.65      # « kovasse » 67 %, « canvas » 73 % ; « cobra », « coach » 60 %
+MOTS_MAX_APPEL_APPROCHE = 8       # une longue phrase s'adresse sans doute à quelqu'un d'autre
+_INTERJECTIONS_APPEL = {"he", "eh", "hey", "ok", "oh"}
+
+
+def reveil_approche(texte: str, actions: dict, ignorees=(), ordre_clair=None) -> str | None:
+    """Phrase dont le PREMIER mot ressemble à « Covas » sans l'être assez pour contient_reveil()
+    (65 % au moins, 4 à 8 lettres, commence par c, k, g ou q), suivi d'un ordre clair, en 8 mots au
+    plus. Renvoie la phrase avec « Covas » à la place de ce mot, ou None. « Kevin, sors le train »
+    (20 %) ou « Cobra, sors le train » (60 %) ne passent pas.
+    ordre_clair(reste, actions, ignorees) : l'ordre est-il compris sans à-peu-près ? Par défaut, un
+    mot-clé entendu tel quel ; main.py passe conversation.ordre_clair (jetons compris)."""
+    mots = normaliser(texte).split()
+    debut = 1 if len(mots) > 2 and mots[0] in _INTERJECTIONS_APPEL else 0
+    premier, reste = (mots[debut], mots[debut + 1:]) if len(mots) > debut else ("", [])
+    if not reste or len(reste) + 1 > MOTS_MAX_APPEL_APPROCHE or not 4 <= len(premier) <= 8 \
+            or premier[0] not in "ckgq" or _similarite(premier, "covas") < SEUIL_REVEIL_APPROCHE:
+        return None
+    ordre_clair = ordre_clair or (lambda phrase, a, i: trouver_action_detail(phrase, a, i).exacte)
+    if not ordre_clair(" ".join(reste), actions, ignorees):
+        return None
+    # Le reste de la phrase telle que Whisper l'a écrite (majuscules, ponctuation) : c'est elle
+    # qu'on affiche ; on retire autant de mots en tête qu'on en a remplacé.
+    origine = (texte or "").split()
+    if len(origine) > debut + 1 and normaliser(" ".join(origine[:debut + 1])) == " ".join(mots[:debut + 1]):
+        return "Covas, " + " ".join(origine[debut + 1:])
+    return "Covas, " + " ".join(reste)
 
 
 def vocabulaire_pour_whisper(actions: dict) -> str:

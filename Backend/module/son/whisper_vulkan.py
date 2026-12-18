@@ -31,6 +31,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from module.son import priorite
+
 _log = logging.getLogger(__name__)
 
 DOSSIER_BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -108,11 +110,13 @@ def _port_libre():
 class ServeurVulkan:
     """whisper-server lancé pour toute la durée de l'application, arrêté à sa fermeture."""
 
-    def __init__(self, modele, fils=4, carte=None, executable=None):
+    def __init__(self, modele, fils=4, carte=None, executable=None, priorite=False):
         self.modele = modele
         self.fils = fils
         self.carte = carte              # numéro de la carte Vulkan (None : celle par défaut)
         self.executable = executable or SERVEUR
+        self.priorite = priorite        # passer devant le jeu (carte et processeur), voir module/son/priorite.py
+        self.etat_priorite = None
         self.port = None
         self.processus = None
         self._journal = None
@@ -132,11 +136,16 @@ class ServeurVulkan:
         if self.carte is not None:
             env["GGML_VK_VISIBLE_DEVICES"] = str(self.carte)
         self._journal = tempfile.TemporaryFile()
+        drapeaux = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if self.priorite and os.name == "nt":
+            drapeaux |= priorite.ABOVE_NORMAL_PRIORITY_CLASS
         self.processus = subprocess.Popen(
             self.commande(self.port), cwd=os.path.dirname(self.executable) or None, env=env,
-            stdout=self._journal, stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            stdout=self._journal, stderr=subprocess.STDOUT, creationflags=drapeaux)
         atexit.register(self.fermer)
+        poignee = getattr(self.processus, "_handle", None)        # Windows : poignée du processus
+        if self.priorite and poignee is not None:
+            self.etat_priorite = priorite.priorite_gpu(int(poignee))
         fin = time.monotonic() + delai
         while time.monotonic() < fin:
             if self.processus.poll() is not None:

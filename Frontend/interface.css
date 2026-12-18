@@ -115,6 +115,8 @@ body[data-liaison="simulation"] .liaison i { background: var(--jaune); }
 .ecoute[data-etat="erreur"] { color: var(--rouge, #ff4a3d); }
 .ecoute[data-etat="erreur"] i { background: var(--rouge, #ff4a3d); }
 .ecoute[data-etat="pause"] i { background: var(--jaune); }
+.ecoute[data-etat="reglage"] { color: var(--jaune); }
+.ecoute[data-etat="reglage"] i { background: var(--jaune); }
 /* Dernière phrase captée par le micro */
 .entendu { margin: 0.35rem 0 0; font-size: 0.72rem; color: var(--eteint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entendu span { text-transform: uppercase; letter-spacing: 0.08em; }

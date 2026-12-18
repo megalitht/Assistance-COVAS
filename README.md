@@ -22,7 +22,7 @@ Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le 
 ## Fonctionnalités
 
 - **Commandes vocales** avec mot de réveil (« Covas… ») ou touche « appuyer pour parler », reconnaissance vocale locale via Whisper (`faster-whisper`). Le micro reste ouvert en continu, un détecteur de voix (Silero) découpe les phrases sans en manger le début, et le réglage du modèle (grand ou petit, carte graphique ou processeur) est **mesuré** au premier lancement selon la vitesse du PC.
-- **Compréhension par jetons** (`data/jetons.json`) : une phrase est découpée en concepts (« sortir » + « train »), si bien que *« descends les roues »*, *« déploie les pattes »* ou *« baisse le train d'atterrissage »* mènent au même ordre, et *« il est quelle heure ? »* comme *« tu peux me donner l'heure ? »* à la même réponse. Le COVAS se souvient du dernier objet commandé (*« éteins-les »* après les phares). Tolérance aux erreurs d'écoute (sigles épelés, mots approchés), sans jamais deviner un ordre risqué (décollage, fuite…).
+- **Compréhension par jetons** (`data/jetons.json`) : une phrase est découpée en concepts (« sortir » + « train »), si bien que *« descends les roues »*, *« déploie les pattes »* ou *« baisse le train d'atterrissage »* mènent au même ordre, et *« il est quelle heure ? »* comme *« tu peux me donner l'heure ? »* à la même réponse. Le COVAS se souvient du dernier objet commandé (*« éteins-les »* après les phares). Tolérance aux erreurs d'écoute (sigles épelés, mots approchés, « Covas » entendu de travers devant un ordre clair), sans jamais deviner un ordre risqué (décollage, fuite…).
 - **Macros de pilotage** : NVG, phares, armement, mode HUD, mode silencieux, vitesse zéro / plein gaz, décollage et appontage complets, services de la station, cartes, fuite, puce thermique, ciblage, ordres au chasseur, drones, autopilote station et de route, modes d'énergie (pips)… et une commande **« stop »** qui interrompt tout.
 - **Lecture automatique des touches** depuis le fichier `.binds` du jeu (AZERTY ou QWERTY détecté). Une commande sans touche clavier reçoit une **touche virtuelle** (F13 à F20) qu'on ne peut pas déclencher par erreur.
 - **Suivi du jeu en temps réel** : `Journal.*.log`, `Status.json`, `NavRoute.json`, `ModulesInfo.json`, `Cargo.json`.
@@ -87,6 +87,18 @@ Au premier lancement, `module/son/whisper.py` essaie les réglages du plus juste
 
 Le profil se force dans `data/config.toml`, section `[voix]` (`profil = "rtx"`, `"gtx"` ou `"processeur"`, `carte = 0` pour choisir la carte).
 
+#### En jeu, sur une carte moyenne (RTX 2060, 3060…)
+
+L'essai de vitesse se fait souvent jeu fermé ; en jeu, Elite Dangerous occupe la carte et Windows donne la priorité à l'application au premier plan. Sur une carte moyenne, une phrase de 0,3 s pouvait en prendre plusieurs, et le COVAS semblait ne plus répondre. Pour l'éviter :
+
+- **Priorité sur la carte** (`module/son/priorite.py`) : le COVAS demande à Windows une priorité haute pour ses calculs sur la carte (et `whisper-server` en version AMD) ; le fil du micro passe « au-dessus de la normale » sur le processeur. `[voix] priorite_carte = false` le désactive.
+- **Mémoire vidéo** : sous 10 Go (cartes de 6 et 8 Go), le grand modèle est chargé compressé (`int8_float16`, ~1 Go au lieu de ~2) pour ne pas déborder en mémoire système quand le jeu remplit la carte.
+- **Allègement en jeu** (`whisper.alleger`) : si 3 des 4 dernières phrases ont pris plus de 2 s, le COVAS mesure sur place l'actuel et les modèles plus légers, prend le premier nettement plus rapide (30 % au moins) et le retient dans `data/voix_reglage.json`. `[voix] alleger_en_jeu = false` le désactive ; supprimer `voix_reglage.json` refait la mesure.
+- **Erreur de la carte** (mémoire vidéo pleine, `whisper-server` arrêté) : le COVAS passe au réglage suivant et réécoute la même phrase, au lieu d'arrêter l'écoute.
+- **Pilote NVIDIA trop ancien** pour CUDA 12 (avant 527.41) : signalé au démarrage, avec la version lue par `nvidia-smi`.
+
+Le rapport de diagnostic donne la carte (mémoire, pilote), la priorité obtenue, l'occupation de la carte au démarrage et lors d'un allègement.
+
 ---
 
 ## Lancement
@@ -129,6 +141,16 @@ Les COVAS installés regardent au lancement la dernière publication GitHub (Rel
 3. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version, et joins **tous** les fichiers listés à la fin de la construction, `covas-version.json` compris.
 
 Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, AMD, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
+
+### Faire tester une version à un joueur (sans la proposer aux autres)
+
+Les COVAS installés ne regardent que la dernière publication **officielle** (`releases/latest` de l'API GitHub), qui ne compte jamais les *pre-releases*. Une version de test publiée en *pre-release* n'est donc proposée à personne :
+
+1. Sur la branche à tester : `"CONSTRUIRE APPLICATION.bat" --installateur --edition maj` (seulement la mise à jour légère, ~0,1 Go). Ne vide pas `distribution/NOUVEAUTES.txt` : il servira à la vraie version.
+2. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version affiché, cocher **Set as a pre-release**, joindre `Application/COVAS-mise-a-jour.exe`.
+3. Envoyer au joueur le lien de cette publication et `distribution/TEST-JOUEUR.txt` (protocole : jeu fermé, puis en jeu, et les fichiers à renvoyer).
+
+Le rapport `diagnostic.txt` donne alors les temps de transcription **en jeu et hors jeu** (jeu au premier plan ou non), la carte, son pilote, la priorité obtenue et les allègements. Quand la vraie version sortira, plus récente, le COVAS du joueur la proposera comme d'habitude.
 
 ### Studio vocal seul
 

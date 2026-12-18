@@ -1453,7 +1453,7 @@
     //  ÉCOUTE DU MICRO (main.py) : état, dernière phrase entendue, temps de réponse
     // ----------------------------------------------------------------
     const ETATS_ECOUTE = { ecoute: 'Micro : écoute', parole: 'Micro : voix…', analyse: 'Analyse…',
-        pause: 'Micro en pause', erreur: 'Micro en panne', alertes: 'Alertes seules' };
+        reglage: 'Réglage du modèle…', pause: 'Micro en pause', erreur: 'Micro en panne', alertes: 'Alertes seules' };
     function afficherEcoute(message) {
         const bouton = $('etat-ecoute');
         if (!bouton) return;
@@ -1464,6 +1464,7 @@
         if (message.micro) details.push(`Micro : ${message.micro}`);
         if (message.modele) details.push(`Modèle vocal : ${message.modele}`);
         if (message.latence != null) details.push(`Temps de réponse moyen : ${String(message.latence).replace('.', ',')} s`);
+        if (message.allege) details.push(`Allégé pour le jeu : ${message.allege}`);
         if (message.etat === 'alertes') details.push('Version sans reconnaissance vocale : les boutons et le champ « Écrire au COVAS » fonctionnent.');
         details.push('Clic : ouvrir le rapport de diagnostic (à envoyer en cas de souci)');
         bouton.title = details.join('\n');
