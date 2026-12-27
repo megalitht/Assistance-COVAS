@@ -61,6 +61,7 @@ class Catalogue(Base):
         for cle, s in commandes.SEQUENCES.items():
             self.assertEqual(commandes.sequence_valide(s["etapes"]), s["etapes"], cle)
 
+    @unittest.skipUnless(os.name == "nt", "pydirectinput n'existe que sous Windows")
     def test_touches_valides_envoyables(self):
         import pydirectinput
         connues = set(pydirectinput.KEYBOARD_MAPPING)

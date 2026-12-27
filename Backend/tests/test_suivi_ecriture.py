@@ -54,6 +54,20 @@ class EcriturePendantRelecture(unittest.TestCase):
             c.enregistrer(forcer=True)
             self.assertTrue(os.path.exists(c.chemin))
 
+    def test_une_ligne_imprevue_ne_perd_pas_l_historique(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = journal(dossier, 3)
+            with open(chemin, encoding="utf-8") as f:
+                lignes = f.readlines()
+            # Un événement sans nom de corps (erreur dans le suivi), puis une ligne qui n'est pas un objet
+            lignes[1:1] = ['{"timestamp":"2026-11-25T12:00:00Z","event":"Scan"}\n', '["\\"event\\":", {"event":"Scan"}]\n']
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.writelines(lignes)
+            c = Compteur(os.path.join(dossier, "compteur.json"))
+            with self.assertLogs(suivi._log, "WARNING"):
+                suivi.reconstruire([c], [chemin])
+            self.assertEqual(list(c.donnees["corps"]), ["Corps 0", "Corps 1", "Corps 2"])
+
     def test_relecture_et_enregistrement_en_meme_temps(self):
         with tempfile.TemporaryDirectory() as dossier:
             chemin = journal(dossier, 60000)

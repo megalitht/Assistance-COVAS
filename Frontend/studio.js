@@ -78,7 +78,8 @@ async function demarrer() {
     majEtalonnage(infos.etalonnage);
     compteurs(infos.compteurs);
     message("Chargement des répliques…");
-    etat.lignes = (await appeler("repliques")) || [];
+    const lignes = await appeler("repliques");
+    etat.lignes = Array.isArray(lignes) ? lignes : [];
     afficherListe();
     choisir(infos.reglages.etalonnage ? premiereAFaire() : ESSAI);
     if (infos.micro.ouvert) {

@@ -235,6 +235,19 @@ class TestVoix(BaseAudio):
             sys.modules.pop("module.son.voix", None)
         self.assertEqual(mixer.init.call_args_list[-1], mock.call(frequency=16000))
 
+    def test_aucune_sortie_n_empeche_pas_de_demarrer(self):
+        mixer = mock.MagicMock()
+        mixer.get_init.return_value = None
+        mixer.init.side_effect = RuntimeError("aucun périphérique")
+        faux = types.SimpleNamespace(mixer=mixer, error=RuntimeError)
+        with mock.patch.dict(sys.modules, {"pygame": faux}):
+            sys.modules.pop("module.son.voix", None)
+            self.addCleanup(sys.modules.pop, "module.son.voix", None)
+            voix = importlib.import_module("module.son.voix")
+            mixer.init.side_effect = None                   # casque branché ensuite : la réplique passe
+            voix.ouvrir_sortie()
+        self.assertIsNone(voix._sortie_ouverte)
+
 
 class TestPauseEcoute(BaseAudio):
     """Le test du micro et le studio suspendent l'écoute : elle ne reprend qu'une fois les deux finis."""

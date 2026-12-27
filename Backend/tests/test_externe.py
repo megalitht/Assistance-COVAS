@@ -2,6 +2,7 @@
 Vérifie aussi que le COVAS ne bloque jamais et affiche « Données indisponibles » en cas de panne."""
 import asyncio
 import glob
+import http.client
 import io
 import json
 import os
@@ -61,8 +62,9 @@ class Reseau(unittest.TestCase):
         self.assertEqual((contexte.exception.statut, contexte.exception.corps), (400, {"error": "starting system"}))
         with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("hors ligne")):
             self.assertRaises(ErreurExterne, reseau.requete_json, "https://x.test")
-        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError()):
-            self.assertRaises(ErreurExterne, reseau.requete_json, "https://x.test")
+        for erreur in (TimeoutError(), http.client.IncompleteRead(b"{")):       # réponse coupée en route
+            with mock.patch("urllib.request.urlopen", side_effect=erreur):
+                self.assertRaises(ErreurExterne, reseau.requete_json, "https://x.test")
 
 
 class CacheLocal(unittest.TestCase):

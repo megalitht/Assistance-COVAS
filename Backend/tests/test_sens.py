@@ -4,6 +4,8 @@ import importlib
 import json
 import os
 import sys
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -196,6 +198,58 @@ class Execution(unittest.TestCase):
             self.ordre(action, phrase)
         self.assertEqual(self.appuis, [])
         self.assertEqual(set(self.dits), {"refus_hors_vaisseau"})
+
+    def viser(self, phrase, noms):
+        """La cible fait défiler `noms` ; renvoie celui sur lequel le COVAS s'arrête."""
+        suite = list(noms)
+        cible = self.logs.ETAT["cible"]
+        cible.update(verrouillee=True, sous_systeme=suite[0])
+
+        def appuyer(nom, fois=1, duree=None):
+            suite.append(suite.pop(0))
+            cible["sous_systeme"] = suite[0]
+            return True
+        with mock.patch.object(self.actions.macros, "appuyer", appuyer), \
+                mock.patch.object(self.actions.asyncio, "sleep", mock.AsyncMock()):
+            self.ordre("sous_systeme", phrase)
+        return cible["sous_systeme"]
+
+    def test_sous_systemes_sans_confusion(self):
+        francais = ["Capteurs", "Survolteur de bouclier", "Générateur de bouclier", "Réacteur FSD", "Générateur",
+                    "Propulseurs"]
+        self.assertEqual(self.viser("vise le générateur de bouclier", francais), "Générateur de bouclier")
+        self.assertEqual(self.viser("vise le générateur", francais), "Générateur")
+        self.assertEqual(self.viser("vise les moteurs", francais), "Propulseurs")
+        anglais = ["Shield Generator", "Frame Shift Drive", "Drive Thrusters", "Power Plant"]
+        self.assertEqual(self.viser("vise les moteurs", anglais), "Drive Thrusters")
+        self.assertEqual(self.viser("vise le générateur", anglais), "Power Plant")
+
+    def test_stop_attend_la_fin_des_appuis(self):
+        """« stop » pendant la pause entre deux touches : la touche suivante ne doit pas partir."""
+        stop, premiere = threading.Event(), threading.Event()
+        appuis = []
+
+        def executer(cle):
+            for touche in ("une", "deux", "trois"):
+                if stop.is_set():
+                    return False
+                appuis.append(touche)
+                premiere.set()
+                time.sleep(0.15)
+            return True
+
+        async def dire(*cles, poli=False):
+            return True
+
+        async def scenario():
+            await self.actions._lancer_programme("Essai", self.actions._au_clavier(executer, "x"), dire)
+            await asyncio.to_thread(premiere.wait, 2)
+            await self.actions._stop(dire)
+            self.assertFalse(stop.is_set())           # les commandes suivantes sont de nouveau permises
+            await asyncio.sleep(0.4)
+        with mock.patch.object(self.actions.macros, "STOP", stop):
+            asyncio.run(scenario())
+        self.assertEqual(appuis, ["une"])
 
     def test_a_pied_depuis_le_nomade_ce_n_est_plus_le_nomade(self):
         self.nomade()

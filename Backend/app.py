@@ -345,6 +345,13 @@ def _ecran_secondaire():
 
 def _port_libre(port):
     """True si aucun programme n'écoute sur ce port de ce PC (IPv4 comme IPv6)."""
+    # Windows laisse réserver 127.0.0.1 alors qu'un autre COVAS écoute sur toutes les cartes réseau
+    # (second écran) : on demande d'abord si quelqu'un répond.
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+        return False
+    except OSError:
+        pass
     for famille, hote in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
         with socket.socket(famille) as essai:
             try:

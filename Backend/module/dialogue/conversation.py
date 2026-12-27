@@ -164,7 +164,7 @@ def _besoin_ravitaillement(etat):
     coque = _coque(etat)
     modules = _section(etat, "modules").get("liste") or []
     return ((part is not None and part < 0.99) or (coque is not None and coque < 0.999)
-            or any((_nombre(m.get("sante")) or 1) < 0.999 for m in modules))
+            or any(_nombre(m.get("sante")) is not None and _nombre(m.get("sante")) < 0.999 for m in modules))
 
 
 def _services_ravitaillement(etat):
@@ -261,7 +261,7 @@ CONDITIONS = {
     "autonomie_courte": (lambda e, p: _autonomie(e) is not None and _sauts_restants(e) > _autonomie(e),
                          "pas assez de carburant pour finir la route"),
     "cible": (lambda e, p: bool(_cible(e).get("verrouillee")), "cible verrouillée"),
-    "cible_recherchee": (lambda e, p: _cible(e).get("statut") == "Wanted", "cible recherchée"),
+    "cible_recherchee": (lambda e, p: _cible(e).get("statut") in ("Wanted", "WantedEnemy"), "cible recherchée"),
     "cible_dangereuse": (lambda e, p: _cible(e).get("rang") in ("Dangerous", "Deadly", "Elite"),
                          "pilote dangereux ou mieux"),
     "cible_en_regle": (lambda e, p: (_cible(e).get("verdict") or {}).get("tirer") is False, "cible à ne pas toucher"),

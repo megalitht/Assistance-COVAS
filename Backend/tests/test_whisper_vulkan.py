@@ -184,6 +184,22 @@ class TestServeurVulkan(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.serveur.demarrer()
 
+    def test_demarrage_trop_long_dit_pourquoi(self):
+        """Le message garde la fin du journal de whisper-server (lue avant de fermer le journal)."""
+        with tempfile.TemporaryDirectory() as dossier:
+            faux = os.path.join(dossier, "faux")
+            with open(faux, "w") as f:
+                f.write("x")
+            serveur = whisper_vulkan.ServeurVulkan(faux)
+            serveur.executable = faux
+
+            def lancer(commande, stdout=None, **_options):
+                stdout.write(b"ggml_vulkan: aucune carte")
+                return mock.Mock(poll=lambda: None, _handle=None)
+            with mock.patch.object(whisper_vulkan.subprocess, "Popen", lancer):
+                with self.assertRaisesRegex(TimeoutError, "aucune carte"):
+                    serveur.demarrer(delai=0)
+
     def test_texte_vide_donne_aucun_segment(self):
         self.serveur._envoyer = lambda champs, wav: ""
         self.assertEqual(self.serveur.transcribe(np.zeros(160, np.float32))[0], [])
