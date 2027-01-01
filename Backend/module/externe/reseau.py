@@ -4,6 +4,7 @@ reseau.py — Requêtes HTTP vers les services externes. Fonctions bloquantes : 
 
 Aucun nom ni adresse de l'utilisateur n'est envoyé : le User-Agent n'identifie que le projet.
 """
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -46,7 +47,7 @@ def requete_json(url, parametres=None, methode="GET", corps=None, delai=DELAI):
         except ValueError:
             contenu = None
         raise ErreurExterne(f"HTTP {erreur.code}", erreur.code, contenu) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as erreur:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as erreur:
         raise ErreurExterne(f"injoignable ({getattr(erreur, 'reason', erreur)})") from None
     if len(brut) > TAILLE_MAX:
         raise ErreurExterne("réponse trop grosse")

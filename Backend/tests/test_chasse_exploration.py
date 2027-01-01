@@ -358,6 +358,11 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         await self.ev("LaunchFighter", Loadout="base", ID=28, PlayerControlled=True)
         self.assertEqual(logs.ETAT["pilotage"]["genre"], "nomade")
 
+    async def test_vrai_chasseur_avec_un_equipement_de_depart(self):
+        await self.ev("LaunchFighter", Type="empire_fighter", Type_Localised="Gu-97", Loadout="starter", ID=44,
+                      PlayerControlled=True)
+        self.assertEqual((logs.ETAT["pilotage"]["genre"], logs.ETAT["pilotage"]["modele"]), ("chasseur", "Gu-97"))
+
     async def test_chasseur_pilote_et_coque(self):
         await self.ev("LaunchFighter", Loadout="zero", ID=44, PlayerControlled=True)
         self.assertEqual(logs.ETAT["pilotage"]["genre"], "chasseur")

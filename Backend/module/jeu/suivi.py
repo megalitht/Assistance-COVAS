@@ -173,8 +173,13 @@ def reconstruire(suivis, journaux):
                             evenement = json.loads(ligne)
                         except ValueError:
                             continue
+                        if not isinstance(evenement, dict):
+                            continue
                         for suivi in suivis:
-                            suivi.traiter(evenement)
+                            try:
+                                suivi.traiter(evenement)
+                            except Exception as erreur:      # une vieille ligne ne perd pas tout l'historique
+                                _log.warning(f"Relecture : {evenement.get('event')} ignoré ({erreur!r})")
                         compte += 1
             except OSError:
                 continue

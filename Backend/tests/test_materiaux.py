@@ -102,6 +102,13 @@ class Stock(Base):
                           "focuscrystals": 5, "fsdtelemetry": 8})
         self.assertNotIn("metaalloys", self.s.donnees["stock"])
 
+    def test_ingredients_des_vieux_journaux(self):
+        """Avant 2018, le jeu écrivait {"nom": quantité} au lieu d'une liste."""
+        self.releve(iron=10, nickel=10)
+        self.ev("EngineerCraft", Ingredients={"iron": 2})
+        self.ev("Synthesis", Name="Repair Basic", Materials={"nickel": 3})
+        self.assertEqual((self.stock("iron"), self.stock("nickel")), (8, 7))
+
     def test_seuil_reglable(self):
         self.s.reglages = lambda: {"seuil_presque_plein": 50}
         self.releve(carbon=100)

@@ -19,6 +19,7 @@ import os
 import pathlib
 import sys
 import threading
+import time
 
 DOSSIER_BACKEND = os.path.dirname(os.path.abspath(__file__))
 DOSSIER_FRONTEND = os.path.join(os.path.dirname(DOSSIER_BACKEND), "Frontend")
@@ -323,7 +324,11 @@ class Api:
 
     def appliquer_a_toutes(self):
         if not self._studio.travail["en_cours"]:
-            threading.Thread(target=self._studio.appliquer_a_toutes, name="Studio-toutes", daemon=True).start()
+            avant = self._studio.travail
+            fil = threading.Thread(target=self._studio.appliquer_a_toutes, name="Studio-toutes", daemon=True)
+            fil.start()
+            while fil.is_alive() and self._studio.travail is avant:     # la page doit voir ce lot-ci
+                time.sleep(0.01)
         return self.travail()
 
     def travail(self):

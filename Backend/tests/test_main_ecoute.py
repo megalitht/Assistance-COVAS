@@ -212,6 +212,28 @@ class BoucleEcoute(unittest.TestCase):
         self.assertIs(self.main.modele_vocal, nouveau)
         self.assertEqual([a for a, _ in self.lancees], ["train_atterrissage", "phares"])
 
+    def test_meme_reglage_recharge_la_phrase_est_reessayee(self):
+        """Aucun autre réglage, mais l'actuel a pu être rechargé : l'ordre passe quand même."""
+        from module.son import whisper
+        self.main.modele_vocal = modele = self._vrai_modele()
+        casse = modele.model
+
+        def transcrire(m, audio, prompt=""):
+            if m.model is casse:
+                raise RuntimeError("erreur passagère")
+            return "Covas, sors le train.", 0.2
+
+        def alleger(m, raison, pour_erreur=False, signaler=None):
+            m.model = object()
+            return None
+
+        backend = self.main.CovasBackend()
+        with mock.patch.object(whisper, "transcrire", transcrire), mock.patch.object(whisper, "alleger", alleger), \
+                mock.patch.object(whisper, "etat_carte", lambda choix: None):
+            texte, _, erreur = asyncio.run(backend.transcrire(object()))
+        self.assertEqual((texte, erreur), ("Covas, sors le train.", None))
+        self.assertFalse(backend.panne_annoncee)
+
     def test_reponses_lentes_en_jeu_allegent_le_modele(self):
         from module.son import whisper
         self.main.modele_vocal = ancien = self._vrai_modele([3.1, 2.7, 0.5, 4.0])

@@ -387,8 +387,14 @@ class CovasBackend:
         etat = await asyncio.to_thread(whisper.etat_carte, ancien.choix)
         if etat:
             raison = f"{raison} ; carte {etat}"
+        charge = ancien.model
         nouveau = await asyncio.to_thread(whisper.alleger, ancien, raison, pour_erreur)
         self.etat_ecoute = None                 # l'interface doit recevoir le nouveau réglage
+        if nouveau is None and pour_erreur and ancien.model is not None and ancien.model is not charge:
+            # Rien d'autre ne fonctionne, mais le même réglage a pu être rechargé : la phrase est réessayée
+            diagnostic.noter("Modèle vocal", recharge=f"même réglage rechargé ({raison})")
+            await self.signaler_ecoute("ecoute")
+            return True
         if nouveau is None:
             diagnostic.noter("Modèle vocal", dernier_essai_d_allegement=f"aucun réglage plus léger retenu ({raison})")
             if pour_erreur and not self.panne_annoncee:

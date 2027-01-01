@@ -25,7 +25,10 @@ def ouvrir_sortie():
     _sortie_ouverte = voulue
 
 
-ouvrir_sortie()
+try:
+    ouvrir_sortie()
+except pygame.error as erreur_sortie:      # aucune sortie son : le COVAS démarre quand même, muet
+    _log.warning(f"Aucune sortie audio ({erreur_sortie}) : nouvel essai à la prochaine réplique.")
 
 
 async def generer_et_jouer_voix(chemin_audio: str):

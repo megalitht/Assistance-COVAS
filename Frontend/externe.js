@@ -22,7 +22,7 @@ window.COVAS_EXTERNE = (() => {
     function copier(texte, bouton) {
         const fini = ok => {
             if (!bouton) return;
-            const avant = bouton.textContent;
+            const avant = bouton.dataset.libelle ??= bouton.textContent;      // deux clics rapprochés
             bouton.textContent = ok ? 'Copié' : 'Échec';
             setTimeout(() => { bouton.textContent = avant; }, 1200);
         };
@@ -97,10 +97,16 @@ window.COVAS_EXTERNE = (() => {
     // ----------------------------------------------------------------
     //  ROUTE SPANSH
     // ----------------------------------------------------------------
+    let avancee = { cle: '', rang: 0 };      // dernière étape atteinte de la route affichée
+
+    /** Une étape peut demander plusieurs sauts : entre deux, on garde la dernière étape atteinte. */
     function prochaineEtape(route, systemeActuel) {
         if (!route?.etapes?.length) return null;
+        const cle = route.etapes.map(e => e.systeme).join('|');
+        if (cle !== avancee.cle) avancee = { cle, rang: 0 };
         const i = route.etapes.findIndex(e => e.systeme === systemeActuel);
-        return route.etapes[i >= 0 ? i + 1 : 1] || null;
+        if (i >= 0) avancee.rang = i;
+        return route.etapes[avancee.rang + 1] || null;
     }
 
     function rendreRoute(systemeActuel) {
