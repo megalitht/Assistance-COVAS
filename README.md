@@ -62,6 +62,7 @@ pydirectinput
 websockets
 pywebview
 pygame
+segno
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
 ```
@@ -116,7 +117,7 @@ La fenêtre s'ouvre sur l'écran d'accueil, **COVAS en veille** (ni micro, ni to
 
 Au démarrage, le COVAS vérifie le serveur d'interface, le dossier des journaux, le fichier `.binds`, le micro, et que le jeu n'est pas lancé en administrateur (Windows bloquerait alors ses touches). Si tout va bien, il annonce « systèmes opérationnels » ; sinon il affiche la liste des problèmes.
 
-### Application à partager (trois versions)
+### Application à partager (quatre versions)
 
 ```bat
 "CONSTRUIRE APPLICATION.bat" --installateur
@@ -138,7 +139,7 @@ Fabrique `Application/COVAS/COVAS.exe` puis quatre installateurs (`distribution/
 Les COVAS installés regardent au lancement la dernière publication GitHub (Releases) et proposent de se mettre à jour : **Mettre à jour / Plus tard / Ignorer cette version** (`Backend/module/mise_a_jour.py`, `Frontend/mise_a_jour.js`). Rien n'est installé sans l'accord du joueur, et chaque fichier est vérifié (taille et empreinte SHA-256) avant d'être lancé.
 
 1. Écris les nouveautés dans `distribution/NOUVEAUTES.txt` (lignes « - … », montrées dans la fenêtre).
-2. `"CONSTRUIRE APPLICATION.bat" --installateur` : en plus des trois installateurs, il fabrique `COVAS-mise-a-jour.exe` (mise à jour légère, ~0,1 Go : tout sauf les modèles vocaux et NVIDIA) et `covas-version.json`. Le numéro de version est la date et l'heure de construction (`2026.12.05.1430`).
+2. `"CONSTRUIRE APPLICATION.bat" --installateur` : en plus des quatre installateurs, il fabrique `COVAS-mise-a-jour.exe` (mise à jour légère, ~0,1 Go : tout sauf les modèles vocaux et NVIDIA) et `covas-version.json`. Le numéro de version est la date et l'heure de construction (`2026.12.05.1430`).
 3. Sur GitHub : *Releases > Draft a new release*, étiquette `v` + numéro de version, et joins **tous** les fichiers listés à la fin de la construction, `covas-version.json` compris.
 
 Si les modèles vocaux ou les bibliothèques NVIDIA n'ont pas changé (même « socle »), les joueurs ne téléchargent que `COVAS-mise-a-jour.exe`. Sinon, l'installateur complet de leur version (RTX, GTX, AMD, Alertes). L'installateur attend que le COVAS soit fermé (`/ATTENDRE`), garde réglages et version installée, puis le relance (`/RELANCER`). Pour couper la recherche au lancement : `[mises_a_jour] verifier = false` dans `data/config.toml`.
@@ -193,12 +194,13 @@ Assistance-COVAS/
 │   │   └── son/                   Répliques enregistrées (.mp3)
 │   └── module/
 │       ├── dialogue/          Compréhension (jetons, mots-clés), conversations, choix des répliques
-│       ├── jeu/               Lecture des journaux, exploration, chasse, avaries, EDSM
+│       ├── jeu/               Lecture des journaux, exploration, chasse, avaries, commerce, minage
 │       ├── pilotage/          Macros, lecture du .binds, touches virtuelles, pips, actions
-│       ├── interface/         Serveur WebSocket, réglages, terminal stylisé, plans
+│       ├── externe/           Services en ligne : EDSM, Spansh, Inara
+│       ├── interface/         Serveur WebSocket et second écran, réglages, plans
 │       ├── son/               Micro, sortie audio, lecture des voix
 │       ├── chrono.py          Temps de réaction, étape par étape
-│       └── studio/            Pont entre l'application et le studio vocal
+│       └── studio/            Studio vocal (effet de voix, prises) et son pont avec l'application
 └── Frontend/
     ├── interface.html / .css / .js   Panneau holographique principal
     ├── hologramme.js                 Hologramme du vaisseau (vue de dessus)
@@ -238,10 +240,10 @@ L'interface envoie au backend des actions (`{"action": "train_atterrissage"}`), 
 
 | Port | Usage |
 |---|---|
-| `8765` | Liaison WebSocket entre le backend et l'interface (`localhost` uniquement) |
+| `8765` | Liaison WebSocket entre le backend et l'interface, et pages du second écran. Ouvert au réseau local (jamais à Internet) quand `[second_ecran] actif = true` dans `data/config.toml`, ce qui est le cas par défaut ; sinon `localhost` uniquement. `[second_ecran] port` le change |
 | `8766` | Petit serveur local qui sert l'interface à la fenêtre de l'application |
 
-Un seul COVAS peut tourner à la fois : si le port 8765 est déjà pris, l'activation est refusée.
+Un seul COVAS peut tourner à la fois : si ce premier port est déjà pris, l'activation est refusée.
 
 ### Touches virtuelles
 
@@ -249,7 +251,16 @@ Si une commande utilisée par le COVAS n'a pas de touche clavier dans le jeu, le
 
 ### Confidentialité
 
-Le panneau « systèmes proches » interroge **EDSM** et envoie donc le nom du système actuel à `edsm.net`. Désactivable avec `SYSTEMES_PROCHES_ACTIF = False` dans `module/jeu/lecteur_logs.py`. Tout le reste (reconnaissance vocale comprise) fonctionne en local.
+La reconnaissance vocale, les conversations et le suivi du jeu fonctionnent en local. Seuls ces services sont contactés, tous désactivables dans `Backend/data/config.toml` :
+
+| Service | Ce qui est envoyé | Quand | Réglage |
+|---|---|---|---|
+| **EDSM** (`edsm.net`) | nom du système actuel (et portée de saut) | à chaque nouveau système | `[externe] edsm` |
+| **Spansh** (`spansh.co.uk`) | départ, arrivée, caractéristiques de saut du vaisseau | quand tu demandes une route | `[externe] spansh` |
+| **Inara** (`inara.cz`) | ta clé et ton nom de commandant | seulement si tu as mis ta clé | `[externe] inara_cle` |
+| **GitHub** | rien : la dernière version publiée est lue | au lancement de l'application installée | `[mises_a_jour] verifier` |
+
+`[externe] actif = false` coupe d'un coup EDSM, Spansh et Inara. Depuis un autre appareil du réseau local, les commandes exigent le code `[second_ecran] pin`.
 
 ---
 
@@ -283,6 +294,16 @@ python -m module.dialogue.jetons "Covas, descends les roues"
 :: Réglage du modèle vocal choisi sur ce PC (application : COVAS.exe --verifier-voix)
 python app.py --verifier-voix
 ```
+
+### Tests automatiques
+
+Sans micro, sans carte graphique, sans jeu et sans aucune touche envoyée. Depuis `Backend/`, un fichier à la fois :
+
+```bat
+for %f in (tests\test_*.py) do ..\.venv\Scripts\python.exe -m unittest tests.%~nf
+```
+
+### Journaux
 
 Les erreurs sont écrites dans `Backend/data/covas.log`, et un rapport lisible dans `Backend/data/diagnostic.txt` (version, réglage et temps de réponse du modèle vocal, micro, dossiers du jeu, dernières phrases entendues avec la décision prise, derniers boutons). C'est ce fichier qu'un joueur doit envoyer quand « le COVAS ne comprend rien ».
 

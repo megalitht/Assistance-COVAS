@@ -9,7 +9,6 @@ de voix est remplacé par un seuil d'énergie (le vrai Silero est essayé à par
 """
 import os
 import sys
-import threading
 import time
 import types
 import unittest
@@ -88,7 +87,7 @@ class Decoupage(unittest.TestCase):
         temps = [0.0]
         dec = capture.Decoupeur(detecteur_energie, horloge=lambda: temps[0])
         signal = np.concatenate([voix(0.6), voix(1.0), voix(0.5)])      # on parle tout le temps
-        phrases, i = [], 0
+        phrases = []
         for debut in range(0, len(signal) - capture.TRAME, capture.TRAME):
             temps[0] = debut / TAUX
             appui = 0.6 <= temps[0] < 1.6                                # touche enfoncée 1 s

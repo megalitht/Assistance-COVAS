@@ -20,7 +20,6 @@ import logging
 import os
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
@@ -158,8 +157,9 @@ class ServeurVulkan:
                 return self
             except (urllib.error.URLError, OSError):
                 time.sleep(0.25)
+        fin_du_journal = self._fin_du_journal()          # avant fermer(), qui ferme aussi le journal
         self.fermer()
-        raise TimeoutError(f"whisper-server n'a pas démarré en {delai} s : {self._fin_du_journal()}")
+        raise TimeoutError(f"whisper-server n'a pas démarré en {delai} s : {fin_du_journal}")
 
     def _fin_du_journal(self):
         try:

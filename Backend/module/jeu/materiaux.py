@@ -28,6 +28,13 @@ def cle(nom):
     return (nom or "").strip("$;").replace("_name", "").lower()
 
 
+def _ingredients(liste):
+    """Matériaux dépensés : [{"Name", "Count"}] ; les vieux journaux écrivaient {"nom": quantité}."""
+    if isinstance(liste, dict):
+        return [{"Name": nom, "Count": quantite} for nom, quantite in liste.items()]
+    return liste or []
+
+
 def categorie(nom, categorie_journal=None):
     """Catégorie d'un matériau : la table, sinon celle du journal (« Raw »,
     « $MICRORESOURCE_CATEGORY_Encoded; »). None : ce n'est pas un matériau (marchandise...)."""
@@ -121,7 +128,7 @@ class SuiviMateriaux(Suivi):
             changements.append((recu.get("Material"), recu.get("Quantity") or 0,
                                 recu.get("Material_Localised"), recu.get("Category")))
         elif nom in ("EngineerCraft", "Synthesis", "TechnologyBroker"):
-            for m in e.get("Ingredients" if nom == "EngineerCraft" else "Materials") or []:
+            for m in _ingredients(e.get("Ingredients" if nom == "EngineerCraft" else "Materials")):
                 changements.append((m.get("Name"), -(m.get("Count") or 0), m.get("Name_Localised"), m.get("Category")))
         elif nom == "EngineerContribution" and e.get("Type") == "Materials":
             changements.append((e.get("Material"), -(e.get("Quantity") or 0), e.get("Material_Localised"), None))

@@ -649,7 +649,9 @@ def _reparation(e):
     for objet in objets:
         if (objet or "").lower() in ("hull", "all"):
             ETAT["vaisseau"].update(coque=1.0, coque_palier=False)
-        if (objet or "").lower() == "all":
+        if (objet or "").lower() == "all":           # comme RepairAll : tout est à 100 %
+            ETAT["vaisseau"].update(dernier_coup=None, verriere_brisee=False)
+            ETAT["modules"]["releve"] = e.get("timestamp")
             for module in ETAT["modules"]["liste"]:
                 module["sante"] = 1.0
         for module in _modules_par_objet(objet):
@@ -674,14 +676,14 @@ def _lache_commandes(genre):
 @_sur("LaunchFighter")
 def _chasseur_lance(e):
     # Les anciennes versions du jeu annonçaient le Nomad comme un chasseur (équipement base/starter)
-    if e.get("Loadout") in ("base", "starter") and not e.get("") and e.get("PlayerControlled"):
+    if e.get("Loadout") in ("base", "starter") and not e.get("Type") and e.get("PlayerControlled"):
         _piloter("nomade", "Nomad")
         _note(e, "exploration", "Nomad déployé")
         return
     ETAT["vaisseau"]["chasseur"] = "deploye"
     _touche("vaisseau")
     if e.get("PlayerControlled"):
-        _piloter("chasseur", e.get("_Localised") or e.get("Type_Localised") or "Chasseur")
+        _piloter("chasseur", e.get("Type_Localised") or "Chasseur")
     _note(e, "combat", "Chasseur déployé")
 
 
@@ -1623,12 +1625,18 @@ def _demander_systemes_proches():
     global _derniere_recherche_proches
     systeme, portee = ETAT["position"]["systeme"], ETAT["vaisseau"]["portee_saut"]
     if not _edsm_actif():
-        ETAT["proches"]["etat"] = "desactive"
+        if ETAT["proches"].get("etat") != "desactive":
+            ETAT["proches"]["etat"] = "desactive"
+            _en_tache(_publier("proches"))           # sinon l'interface resterait « en attente »
         return
     if not systeme or not portee or (systeme, round(portee)) == _derniere_recherche_proches:
         return
     _derniere_recherche_proches = (systeme, round(portee))
-    tache = asyncio.create_task(_chercher_systemes_proches(systeme, portee))
+    _en_tache(_chercher_systemes_proches(systeme, portee))
+
+
+def _en_tache(coroutine):
+    tache = asyncio.create_task(coroutine)
     _taches.add(tache)                       # garde une référence tant que la tâche tourne
     tache.add_done_callback(_taches.discard)
 
@@ -1681,6 +1689,8 @@ async def _traiter_ligne(ligne, en_direct):
     try:
         evenement = json.loads(ligne)
     except json.JSONDecodeError:
+        return
+    if not isinstance(evenement, dict):
         return
     if en_direct:
         for fonction in list(_ecouteurs):

@@ -135,16 +135,18 @@ ORDRES_CHASSEUR = [
     (("sui", "formation", "escort"), "chasseur_suivre", "en formation"),
 ]
 
-# Sous-systèmes : (mots dans la phrase, morceaux du nom donné par le jeu)
+# Sous-systèmes : (mots dans la phrase, morceaux du nom donné par le jeu, morceaux d'un AUTRE module).
+# Le premier qui convient à la phrase est pris : « générateur de bouclier » avant « générateur ».
 SOUS_SYSTEMES = [
-    (("fsd", "saut", "hyper"), ("fsd", "hyperdrive", "frame", "saut")),
-    (("reacteur", "generateur", "centrale"), ("powerplant", "power plant", "generateur", "centrale")),
-    (("moteur", "propuls"), ("engine", "propuls", "thruster", "drive")),
-    (("bouclier",), ("shieldgen", "bouclier", "shield")),
-    (("distribut",), ("powerdistributor", "distribut")),
-    (("survie",), ("lifesupport", "survie", "life support")),
-    (("capteur", "senseur", "radar"), ("sensor", "capteur", "radar")),
-    (("soute", "cargo"), ("cargohatch", "cargo", "soute")),
+    (("fsd", "saut", "hyper"), ("fsd", "hyperdrive", "frame", "saut"), ("interdict", "wake", "sillage")),
+    (("bouclier",), ("shieldgen", "bouclier", "shield"), ("booster", "survolt", "cell")),
+    (("reacteur", "generateur", "centrale"), ("powerplant", "power plant", "generateur", "centrale"),
+     ("bouclier", "shield")),
+    (("moteur", "propuls"), ("engine", "propuls", "thruster", "drive"), ("hyper", "frame", "fsd")),
+    (("distribut", "repartit"), ("powerdistributor", "distribut", "repartit"), ()),
+    (("survie",), ("lifesupport", "survie", "life support"), ()),
+    (("capteur", "senseur", "radar"), ("sensor", "capteur", "radar"), ()),
+    (("soute", "cargo"), ("cargohatch", "cargo", "soute"), ()),
 ]
 
 ACHATS = ("RefuelAll", "RefuelPartial", "RepairAll", "Repair", "BuyAmmo")
@@ -202,8 +204,20 @@ async def attendre(condition, delai):
         return condition()
 
 
+_touches_en_cours = set()       # appuis en cours dans leur thread : « stop » attend leur fin
+
+
+async def _au_clavier(fonction, *arguments):
+    """Lance une fonction de macros.py (elle appuie sur des touches) dans un thread. Annuler
+    l'attente n'arrête pas le thread : c'est macros.STOP qui le fait, voir _stop()."""
+    tache = asyncio.ensure_future(asyncio.to_thread(fonction, *arguments))
+    _touches_en_cours.add(tache)
+    tache.add_done_callback(_touches_en_cours.discard)
+    return await asyncio.shield(tache)
+
+
 async def appuyer(nom, fois=1, duree=None):
-    return await asyncio.to_thread(macros.appuyer, nom, fois, duree)
+    return await _au_clavier(macros.appuyer, nom, fois, duree)
 
 
 async def refuser(dire, cle, texte):
@@ -343,7 +357,9 @@ async def _stop(dire):
     tache = _programme["tache"]
     macros.STOP.set()               # coupe aussi les appuis déjà partis
     tache.cancel()
-    await asyncio.wait([tache], timeout=3)
+    # STOP reste levé jusqu'à la fin des threads d'appuis : baissé trop tôt, une séquence en pause
+    # entre deux touches reprendrait après le « stop »
+    await asyncio.wait([tache, *_touches_en_cours], timeout=3)
     macros.STOP.clear()
     await asyncio.to_thread(macros.relacher_tout)
     await dire("stop", "affirmation")
@@ -402,7 +418,7 @@ async def _fsd_apres_masse(dire, poli=False):
     if a_rentrer:
         await attendre(lambda: not any(drapeau(bit) for bit, _ in a_rentrer), 3)
 
-    await asyncio.to_thread(macros.executer_touches, "fsd")
+    await _au_clavier(macros.executer_touches, "fsd")
     if await attendre(lambda: drapeau("fsd_charge") or drapeau("saut")
                       or drapeau("supercroisiere"), 3):
         await logs.annoncer("Sortie de la masse verrouillée : FSD enclenché", "succes")
@@ -496,7 +512,7 @@ async def executer_commande(action, texte, dire, poli=False):
     if not await preparer_jeu(dire):
         return
     await confirmer(dire, action, poli)
-    await asyncio.to_thread(macros.executer_touches, cle)
+    await _au_clavier(macros.executer_touches, cle)
 
 
 FSD_RELECTURE = 0.6             # s : un peu plus d'un relevé de Status.json
@@ -653,7 +669,7 @@ async def _mode_energie(action, cle, dire, poli):
     if not await preparer_jeu(dire):
         return
     await confirmer(dire, action, poli)
-    resultat = await asyncio.to_thread(macros.appliquer_mode, cle)
+    resultat = await _au_clavier(macros.appliquer_mode, cle)
 
     nom = reglages.nom_mode(cle)
     if resultat in ("sans_reaction", "ecart"):
@@ -776,7 +792,7 @@ async def _sous_systeme(action, texte, dire, poli):
     if not await preparer_jeu(dire):
         return
 
-    cherche = next((noms for mots, noms in SOUS_SYSTEMES if _contient(texte, mots)), None)
+    cherche = next(((noms, autres) for mots, noms, autres in SOUS_SYSTEMES if _contient(texte, mots)), None)
     await confirmer(dire, action, poli)
     if not cherche:                       # pas de module nommé : simplement le suivant
         touche = ("sous_systeme_precedent" if _contient(texte, ("preced",))
@@ -785,7 +801,8 @@ async def _sous_systeme(action, texte, dire, poli):
 
     def vise():
         nom = normaliser(logs.ETAT["cible"].get("sous_systeme") or "")
-        return any(morceau in nom for morceau in cherche)
+        noms, autres = cherche
+        return any(m in nom for m in noms) and not any(m in nom for m in autres)
 
     vus = set()
     for _ in range(14):
@@ -924,7 +941,7 @@ async def _reagir(nom, texte, dire, cle, *etapes):
     await dire(cle)
     for etape in etapes:
         if etape in macros.MACROS or reglages.est_mode(etape):
-            await asyncio.to_thread(macros.executer_touches, etape)
+            await _au_clavier(macros.executer_touches, etape)
         else:
             await appuyer(etape)
 
@@ -984,7 +1001,7 @@ async def _fuite(dire, poli=False):
     if drapeau("armes") and macros.touche_connue("armement"):
         await appuyer("armement")            # le FSD ne charge pas armes sorties
         await attendre(lambda: not drapeau("armes"), 2)
-    await asyncio.to_thread(macros.executer_touches, "pips_defense")
+    await _au_clavier(macros.executer_touches, "pips_defense")
     if macros.touche_connue("leurres") and _module_present("chafflauncher"):
         await appuyer("leurres")
 
@@ -1658,7 +1675,7 @@ async def _ravitaillement(dire, poli=False):
     carburant = logs.ETAT["status"].get("carburant")
     maxi = vaisseau.get("carburant_max")
     besoin_carburant = carburant is not None and maxi and carburant < maxi - 0.1
-    besoin_reparation = (vaisseau.get("coque") or 1) < 0.999 or any(
+    besoin_reparation = (vaisseau.get("coque") if vaisseau.get("coque") is not None else 1) < 0.999 or any(
         (m.get("sante") if m.get("sante") is not None else 1) < 0.999
         for m in logs.ETAT["modules"]["liste"])
     if not besoin_carburant and not besoin_reparation and services and "rearm" not in services:

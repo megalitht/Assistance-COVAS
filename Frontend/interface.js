@@ -1487,8 +1487,9 @@
         return true;
     }
 
-    let socket = null;
+    let socket = null, minuterieLiaison = 0;
     function connecter() {
+        clearTimeout(minuterieLiaison);
         if (simulation || location.protocol === 'https:') return;   // page hébergée : simulation seulement
         const adresse = `ws://${location.hostname || 'localhost'}:${PORT_WS}`;
         ecrire('adresse-ws', adresse);
@@ -1506,7 +1507,7 @@
             if (simulation) return;
             document.body.dataset.liaison = 'hors-ligne';
             ecrire('liaison', 'Hors ligne');
-            setTimeout(connecter, 3000);
+            minuterieLiaison = setTimeout(connecter, 3000);
         };
     }
 
@@ -1576,6 +1577,8 @@
                     if (accueil.hidden) {           // le COVAS s'est arrêté après l'allumage : retour à l'accueil
                         gresillerEcran();
                         accueil.hidden = false;
+                        // Plus de nouvel essai en veille : les réglages passent alors par l'application
+                        clearTimeout(minuterieLiaison);
                         if (socket) { socket.onclose = null; socket.close(); }
                         afficherStop(false);
                         document.body.dataset.liaison = 'veille';

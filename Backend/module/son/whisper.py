@@ -632,7 +632,8 @@ def alleger(modele, raison, pour_erreur=False, signaler=None):
     sinon.
     Erreur (pour_erreur=True : mémoire vidéo pleine, whisper-server arrêté...) : l'actuel est libéré
     d'abord, pour rendre sa mémoire vidéo, puis le premier réglage suivant qui fonctionne est pris
-    (le même modèle compressé compris)."""
+    (le même modèle compressé compris). Si aucun ne fonctionne, l'actuel est rechargé : une erreur
+    passagère ne rend pas le COVAS sourd."""
     signaler = signaler or (lambda texte: None)
     actuel = modele.choix
     if modele.tentatives >= TENTATIVES_MAX:
@@ -684,6 +685,11 @@ def alleger(modele, raison, pour_erreur=False, signaler=None):
         _log.warning(f"Modèle vocal allégé : {resume}")
         return remplacant
     _log.warning(f"Aucun réglage plus léger retenu ({raison}) : {'; '.join(essais) or 'rien à essayer'}")
+    if modele.model is None:
+        try:
+            modele.model, _ = _creer(actuel)
+        except Exception as erreur:
+            _log.warning(f"Modèle vocal impossible à recharger ({actuel.resume()}) : {erreur}")
     return None
 
 

@@ -11,7 +11,6 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from module import config  # noqa: E402
-from module.jeu import carburant  # noqa: E402
 from module.jeu.carburant import Reservoir, conso_max_fsd  # noqa: E402
 
 DOSSIER_BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

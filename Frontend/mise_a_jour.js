@@ -106,9 +106,16 @@
         suivi = setInterval(suivre, SUIVI_MS);
     }
 
+    function arreterSuivi() {
+        clearInterval(suivi);
+        suivi = null;
+    }
+
     async function suivre() {
         let etat;
+        const tour = suivi;
         try { etat = await api().maj_progression(); } catch (_) { return; }
+        if (tour !== suivi) return;          // réponse en retard : la fin a déjà été traitée
         const barre = $('maj-barre');
         if (etat.total) barre.value = Math.min(1, etat.fait / etat.total);
         if (etat.etat === 'telechargement') {
@@ -116,17 +123,17 @@
         } else if (etat.etat === 'verification') {
             texte('maj-avancement', 'Vérification du fichier…');
         } else if (etat.etat === 'pret') {
-            clearInterval(suivi);
+            arreterSuivi();
             installer();
         } else if (etat.etat === 'annule') {
-            clearInterval(suivi);
+            arreterSuivi();
             enCours = false;
             texte('maj-avancement', 'Téléchargement interrompu : « Reprendre » repart où il s’est arrêté.');
             $('maj-oui').textContent = 'Reprendre';
             boutons('offre');
             $('maj-progression').hidden = false;
         } else if (etat.etat === 'erreur') {
-            clearInterval(suivi);
+            arreterSuivi();
             erreur(etat.message);
         }
     }

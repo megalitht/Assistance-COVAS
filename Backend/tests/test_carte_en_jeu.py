@@ -307,6 +307,16 @@ class Lenteur(unittest.TestCase):
         self.assertEqual(resume([nouveau.choix])[0], (P, "cuda", "int8"))
         self.assertIn("échec", nouveau.choix.secours[0])
 
+    def test_erreur_sans_autre_reglage_recharge_l_actuel(self):
+        """Déjà au réglage le plus léger (processeur) : une erreur passagère ne rend pas le COVAS sourd."""
+        modele = modele_rtx_3060()
+        modele.suite = []
+        ancien = modele.model
+        with mock.patch.object(whisper, "_creer", lambda choix: (FauxModele(choix), 0.4)):
+            self.assertIsNone(whisper.alleger(modele, "erreur", pour_erreur=True))
+        self.assertIsNotNone(modele.model)
+        self.assertIsNot(modele.model, ancien)
+
 
 # =====================================================================
 #  TRANSCRIPTION : FILTRE « PAS DE VOIX »
