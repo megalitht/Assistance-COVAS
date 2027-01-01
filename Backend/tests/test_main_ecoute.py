@@ -253,6 +253,28 @@ class BoucleEcoute(unittest.TestCase):
         self.assertIn("occupée à 99 %", raisons[0][0])
         self.assertIsNot(self.main.modele_vocal, ancien)
 
+    def test_temps_de_reaction_mesure(self):
+        """De la fin de la voix à la première touche, silence et transcription compris (module/chrono.py)."""
+        chrono = self.main.chrono
+        gardees = []
+
+        async def executer_commande(action, texte, dire, poli=False):
+            chrono.effet("touche")
+
+        p = phrase("Covas, sors le train.")
+        p.fin_voix = p.fin - 0.6
+        with mock.patch.object(chrono, "_garder", lambda m: gardees.append(m.document())), \
+                mock.patch.object(self.main, "executer_commande", executer_commande):
+            self.ecouter([phrase("On sort le train ce soir ?"), p, phrase("Covas, allume les phares.")])
+        self.assertEqual([m["action"] for m in gardees], ["train_atterrissage", "phares"])
+        m = gardees[0]
+        self.assertEqual((m["genre"], m["texte"]), ("voix", "Covas, sors le train."))
+        etapes = {e[0]: e for e in m["etapes"]}
+        self.assertLessEqual({"Silence de fin de phrase", "Transcription (Whisper)", "Compréhension", "Commande"},
+                             set(etapes))
+        self.assertAlmostEqual(etapes["Silence de fin de phrase"][4], 600, delta=1)
+        self.assertGreaterEqual(m["reaction"], etapes["Commande"][3])
+
     def test_bouton_de_l_interface_note_au_diagnostic(self):
         backend = self.main.CovasBackend()
         notes = []

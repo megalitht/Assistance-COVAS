@@ -1,0 +1,69 @@
+/* Réglages > Réactivité : graphique en flammes des temps de réaction (reactivite.js).
+   Couleurs des familles : vérifiées pour le daltonisme sur le fond --fond ; chaque bloc porte aussi son nom. */
+body.reactivite {
+    --f-ecoute: #338ced; --f-transcription: #e76624; --f-comprehension: #00a888; --f-touche: #d28e05;
+    --f-jeu: #e24d8b; --f-voix: #0aac23; --f-attente: #8d7866; --f-commande: #6b5039; --f-action: #ffb163;
+    display: block; height: auto; min-height: 100vh; overflow: auto; padding: 1.2rem 1.4rem 2rem; background: var(--fond);
+}
+body.reactivite::after { display: none; }          /* la trame holographique brouille les noms des blocs */
+.reactivite h1, .reactivite h2 { margin: 0; color: var(--creme); font-weight: 600; }
+.reactivite h1 { font-size: 1.7rem; line-height: 1.15; }
+.reactivite h2 { font-size: 1.1rem; }
+.reac-tete { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: flex-end; justify-content: space-between; }
+.reac-resume p { margin-top: 0.3rem; }
+.reac-outils { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end; }
+.reac-outils label:not(.reac-fichier) { display: grid; gap: 0.15rem; font-size: 0.85rem; }
+.reactivite select, .reactivite button, .reac-fichier {
+    font: inherit; font-size: 0.95rem; color: var(--creme); background: var(--marron-1); border: 1px solid var(--trait);
+    padding: 0.4rem 0.7rem; cursor: pointer;
+}
+.reactivite button:hover, .reac-fichier:hover { background: var(--marron-2); }
+.reactivite :focus-visible, .reac-fichier:focus-within { outline: 2px solid var(--creme); outline-offset: 1px; }
+.reac-fichier input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.reac-vide { margin: 2rem 0; max-width: 46rem; font-size: 1.1rem; }
+.reac-vide:empty { display: none; }
+
+.reac-legende { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin: 1.1rem 0; }
+.reac-legende li { display: flex; align-items: center; gap: 0.45rem; }
+.reac-legende i { width: 0.85rem; height: 0.85rem; border-radius: 2px; background: var(--couleur); }
+.reac-legende b { color: var(--creme); font-weight: 600; }
+
+.reac-barre-titre { display: flex; gap: 1rem; align-items: center; min-height: 2.3rem; margin-bottom: 0.4rem; }
+.reac-axe { position: relative; height: 1.4rem; font-size: 0.8rem; }
+.reac-axe:empty { display: none; }
+.reac-axe span { position: absolute; bottom: 0.15rem; transform: translateX(-50%); white-space: nowrap; }
+.reac-axe span:first-child { transform: none; }
+.reac-axe span.fin { transform: translateX(-100%); }
+.reac-flammes { position: relative; }
+.reac-flammes .trait { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 177, 99, 0.16); }
+.reac-flammes .bloc {
+    position: absolute; height: 1.75rem; padding: 0 0.4rem; border: 0; border-right: 2px solid var(--fond); border-radius: 3px;
+    background: var(--couleur); color: #070403; font-size: 0.88rem; font-weight: 600; line-height: 1.75rem; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; min-width: 1px;
+}
+.reac-flammes .bloc.fin { padding: 0; border-right-width: 1px; }
+.reac-flammes button.bloc { cursor: pointer; }
+.reac-flammes .bloc:hover { filter: brightness(1.18); background: var(--couleur); }
+.reac-flammes .bloc[data-famille="commande"], .reac-flammes .bloc.racine { color: var(--creme); }
+.reac-flammes .bloc.racine { background: var(--marron-2); }
+.reac-flammes .effet { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--creme); pointer-events: none; }
+.reac-aide { margin-top: 0.6rem; font-size: 0.9rem; }
+
+.reac-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 1.6rem 2.2rem; margin-top: 1.6rem; align-items: start; }
+.reac-defile { overflow-x: auto; }
+.reac-details table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+.reac-details th { text-align: left; font-weight: 400; font-size: 0.85rem; }
+.reac-details th, .reac-details td { padding: 0.35rem 0.8rem 0.35rem 0; border-bottom: 1px solid rgba(122, 76, 34, 0.4); }
+.reac-details .n { text-align: right; white-space: nowrap; }
+.reac-details td.n { color: var(--creme); }
+.reac-details td button { border: 0; background: none; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--trait); text-underline-offset: 0.2em; }
+.reac-details tr[aria-current="true"] td { background: var(--accent-doux); }
+.reac-details td.barre { width: 38%; min-width: 7rem; }
+.reac-details td.barre i { display: block; height: 0.7rem; border-radius: 0 4px 4px 0; background: var(--f-action); }
+.reac-details .pastille { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.45rem; border-radius: 2px; background: var(--couleur); }
+
+.reac-bulle {
+    position: fixed; z-index: 60; max-width: 22rem; padding: 0.5rem 0.7rem; pointer-events: none;
+    background: var(--noir); border: 1px solid var(--marron-3); color: var(--ambre); font-size: 0.92rem;
+}
+.reac-bulle b { display: block; color: var(--creme); }

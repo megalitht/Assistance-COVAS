@@ -31,7 +31,7 @@ import json
 import logging
 import websockets
 
-from module import config
+from module import chrono, config
 from module.interface import reglages
 from module.interface import second_ecran
 
@@ -260,7 +260,8 @@ async def _traiter_message(message, websocket=None):
     action = donnees.get("action")
     # Seuls les noms connus de macros.py déclenchent des touches ; le reste y est ignoré.
     if isinstance(action, str) and _file_actions is not None:
-        await _file_actions.put(action)
+        with chrono.mesurer("bouton", action.split("|")[0]):      # la file retient la mesure
+            await _file_actions.put(action)
 
 
 async def demarrer_serveur_web(file_actions=None):

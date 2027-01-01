@@ -14,6 +14,7 @@ import unicodedata
 
 import pydirectinput
 
+from module import chrono
 from module.pilotage import commandes
 from module.pilotage import pips
 from module.interface import reglages
@@ -168,6 +169,7 @@ def nom_touche(nom) -> str:
 
 def _enfoncer(touche):
     _enfoncees.add(touche)
+    chrono.effet("touche")
     pydirectinput.keyDown(touche)
 
 
@@ -194,16 +196,17 @@ def appuyer(nom: str, fois: int = 1, duree: float = None) -> bool:
         if STOP.is_set():
             return False
         DERNIERS_APPUIS[nom] = time.monotonic()
-        for m in modificateurs:
-            _enfoncer(m)
-        _enfoncer(touche)
-        fin = time.monotonic() + (duree or DUREE_APPUI)
-        while time.monotonic() < fin and not STOP.is_set():
-            time.sleep(0.02)
-        _relacher(touche)
-        for m in reversed(modificateurs):
-            _relacher(m)
-        time.sleep(PAUSE_ENTRE)
+        with chrono.etape(f"Touche : {touches.libelle(nom)}", "touche"):
+            for m in modificateurs:
+                _enfoncer(m)
+            _enfoncer(touche)
+            fin = time.monotonic() + (duree or DUREE_APPUI)
+            while time.monotonic() < fin and not STOP.is_set():
+                time.sleep(0.02)
+            _relacher(touche)
+            for m in reversed(modificateurs):
+                _relacher(m)
+            time.sleep(PAUSE_ENTRE)
     return True
 
 

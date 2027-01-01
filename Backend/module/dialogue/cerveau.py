@@ -4,6 +4,7 @@ import logging
 import os
 import random
 
+from module import chrono
 from module.son import sons
 
 _log = logging.getLogger(__name__)
@@ -22,6 +23,11 @@ def _existants(chemins):
 
 
 async def obtenir_chemin_audio(action: str, polite: bool = False) -> str:
+    with chrono.etape("Choix de la réplique", "voix"):
+        return _choisir(action, polite)
+
+
+def _choisir(action, polite):
     """
     Cherche et retourne le chemin d'un fichier audio depuis barks.json.
     Gère la politesse (30%) et les easter eggs génériques (15%).

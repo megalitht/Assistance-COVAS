@@ -61,6 +61,8 @@ class Decoupage(unittest.TestCase):
         signal = np.concatenate([silence(1), voix(1.2), silence(1), voix(0.8), silence(1)])
         phrases = decouper(signal, fin_de_phrase=0.6)
         self.assertEqual(len(phrases), 2)
+        self.assertAlmostEqual(phrases[0].fin_voix, 2.2, delta=0.05)          # sans le silence attendu
+        self.assertAlmostEqual(phrases[0].fin - phrases[0].fin_voix, 0.6, delta=0.05)
         self.assertAlmostEqual(phrases[0].duree, 1.2 + capture.AVANT + 0.1, delta=0.15)
 
     def test_debut_garde_avant_la_voix(self):

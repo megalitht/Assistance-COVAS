@@ -27,7 +27,7 @@ from module.son import sons
 from module.son import whisper
 from module.dialogue import conversation, jetons
 from module.son import ecoute as pause_ecoute
-from module import config, diagnostic, edition
+from module import chrono, config, diagnostic, edition
 from module.interface import reglages
 from module.interface import serveur_ws
 from module.interface.serveur_ws import demarrer_serveur_web
@@ -145,8 +145,8 @@ def initialiser(progression=None):
 class CovasBackend:
     def __init__(self, progression=None):
         self.progression = progression    # écran d'accueil de l'application (app.py)
-        self.tts_queue = asyncio.Queue()
-        self.action_queue = asyncio.Queue()
+        self.tts_queue = chrono.FileSuivie()        # files qui transmettent la mesure du temps de réaction
+        self.action_queue = chrono.FileSuivie()
         # Le COVAS parle-t-il ? (sa voix peut revenir dans le micro par les haut-parleurs)
         self.parole = {"en_cours": False, "fin": 0.0}
         self.phrases_en_cours = 0       # phrases du commandant en cours de traitement
@@ -159,7 +159,8 @@ class CovasBackend:
             texte_a_dire = await self.tts_queue.get()
             self.parole["en_cours"] = True
             try:
-                await generer_et_jouer_voix(texte_a_dire)
+                with self.tts_queue.suivre("File des répliques"):
+                    await generer_et_jouer_voix(texte_a_dire)
             finally:
                 self.parole.update(en_cours=False, fin=time.monotonic())
                 self.tts_queue.task_done()
@@ -204,17 +205,20 @@ class CovasBackend:
         try:
             texte_min, poli = separer_politesse(texte.lower())
             echo = debut_ecoute is not None and self.a_parle_depuis(debut_ecoute)
-            decision = conversation.decider(texte_min, barks, CLES_IGNOREES, logs.ETAT,
-                                            reveil=reveil, echo_possible=echo)
+            with chrono.etape("Compréhension", "comprehension"):
+                decision = conversation.decider(texte_min, barks, CLES_IGNOREES, logs.ETAT,
+                                                reveil=reveil, echo_possible=echo)
             if decision.type == "ignore":
                 return decision
 
             if decision.type == "conversation":
+                chrono.nommer(f"conversation:{decision.sujet}", texte.strip())
                 await logs.dialogue("CMDR", texte.strip())
                 await self.jouer_replique(decision.replique)
                 return decision
 
             if decision.type == "commande":
+                chrono.nommer(decision.action, texte.strip())
                 await logs.dialogue("CMDR", texte.strip(), _libelle_commande(decision.action))
                 await self.action_queue.put((decision.action, texte_min, poli))
                 # On attend la fin de la commande et de la réponse avant de passer à la phrase suivante
@@ -223,6 +227,7 @@ class CovasBackend:
                 return decision
 
             # Rien de reconnu : on le montre, pour que le commandant sache ce que le COVAS a entendu
+            chrono.nommer("pas_compris", texte.strip())
             await logs.dialogue("CMDR", texte.strip(), "pas compris — " + (decision.raison or "aucun ordre reconnu"))
             if poli:
                 await self.dire("commande_incomprise")
@@ -232,7 +237,8 @@ class CovasBackend:
 
     async def question_ecrite(self, texte):
         """Phrase tapée dans l'interface : traitée comme si elle suivait « Covas »."""
-        await self.traiter_phrase(texte)
+        with chrono.mesurer("ecrit", jeu=jeu_au_premier_plan()):
+            await self.traiter_phrase(texte)
 
     async def dire(self, *cles, poli=False):
         """Joue la première réplique disponible parmi les clés de barks.json données.
@@ -256,7 +262,8 @@ class CovasBackend:
             if "|" in action:          # bouton de l'interface : "chasseur|rappel"
                 action, texte = action.split("|", 1)
             try:
-                await executer_commande(action, texte, self.dire, poli)
+                with self.action_queue.suivre("File des commandes"), chrono.etape("Commande", "commande"):
+                    await executer_commande(action, texte, self.dire, poli)
                 if bouton:
                     diagnostic.bouton(action, "exécuté")
             except Exception as erreur:
@@ -414,12 +421,25 @@ class CovasBackend:
         await self.signaler_ecoute("ecoute")
         return True
 
+    @staticmethod
+    def chronometrer(phrase, en_jeu):
+        """Mesure du temps de réaction (module/chrono.py), depuis le moment où le commandant s'est tu :
+        le silence qui prouve la fin de la phrase fait partie de ce qu'il attend."""
+        fin = chrono.depuis_monotonic(phrase.fin)
+        tu = fin if phrase.fin_voix is None else chrono.depuis_monotonic(phrase.fin_voix)
+        chrono.commencer("voix", debut=tu, jeu=en_jeu)
+        if fin - tu >= chrono.ATTENTE_VISIBLE:
+            chrono.ajouter("Silence de fin de phrase", "ecoute", tu, fin)
+        if chrono.horloge() - fin >= chrono.ATTENTE_VISIBLE:
+            chrono.ajouter("File des phrases", "attente", fin)
+
     async def boucle_ecoute(self):
         """Phrases du micro -> Whisper -> commande ou conversation."""
         if ecoute is None:                       # édition « alertes »
             await asyncio.Future()
         attente_ordre = 0.0                      # « Covas » seul : l'ordre suivant jusqu'à cet instant
         while True:
+            chrono.terminer()                    # mesure de la phrase précédente, s'il y en a une
             # Le jeu occupe la carte au point de faire attendre le commandant : réglage plus léger,
             # mesuré sur place (après la phrase précédente, pour ne pas retarder son ordre)
             if whisper.trop_lent(modele_vocal) and config.valeur("voix", "alleger_en_jeu"):
@@ -435,8 +455,10 @@ class CovasBackend:
                 diagnostic.phrase(phrase.duree, 0.0, "", f"abandonnée (attendait depuis {attente:.0f} s)", attente,
                                   jeu=en_jeu)
                 continue
+            self.chronometrer(phrase, en_jeu)
             await self.signaler_ecoute("analyse")
-            texte, duree, erreur = await self.transcrire(phrase.audio)
+            with chrono.etape("Transcription (Whisper)", "transcription"):
+                texte, duree, erreur = await self.transcrire(phrase.audio)
             await self.signaler_ecoute("ecoute", derniere=texte, duree=round(duree, 2))
             if not texte or pause_ecoute.PAUSE.is_set():
                 diagnostic.phrase(phrase.duree, duree, texte,
@@ -445,7 +467,8 @@ class CovasBackend:
                 continue
             # « Covas » entendu de travers en tête d'un ordre clair (« Kovasse, sors le train »)
             if not phrase.appel and not contient_reveil(texte, MOTS_REVEIL):
-                texte = reveil_approche(texte, barks, CLES_IGNOREES, conversation.ordre_clair) or texte
+                with chrono.etape("Recherche de « Covas »", "comprehension"):
+                    texte = reveil_approche(texte, barks, CLES_IGNOREES, conversation.ordre_clair) or texte
             text_min = texte.lower()
 
             # Le micro reste ouvert pendant que le COVAS parle : sur haut-parleurs, il s'entend
@@ -461,6 +484,7 @@ class CovasBackend:
             if phrase.appel or contient_reveil(text_min, MOTS_REVEIL) or time.monotonic() < attente_ordre:
                 if est_reveil_seul(text_min, MOTS_REVEIL):
                     # « Covas » seul : le COVAS répond, puis la phrase suivante est un ordre
+                    chrono.nommer("mot_de_reveil", texte)
                     chemin_reveil = await obtenir_chemin_audio("mots_reveil")
                     if chemin_reveil:
                         await self.tts_queue.put(chemin_reveil)
@@ -550,3 +574,4 @@ def demarrer(progression=None):
         if ecoute is not None:
             ecoute.arreter()
         diagnostic.ecrire()
+        chrono.ecrire()

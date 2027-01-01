@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>COVAS — Réactivité</title>
+    <link rel="stylesheet" href="interface.css">
+    <link rel="stylesheet" href="reactivite.css">
+</head>
+<body class="reactivite" data-mode="nav">
+    <script>if (new URLSearchParams(location.search).has('integre')) document.body.dataset.integre = '';</script>
+    <header class="reac-tete">
+        <div class="reac-resume">
+            <h1 id="reac-titre">Temps de réaction</h1>
+            <p id="reac-sous-titre"></p>
+        </div>
+        <div class="reac-outils">
+            <label>Mesures
+                <select id="reac-session"><option value="toutes">Toutes</option><option value="derniere">Dernier lancement</option></select>
+            </label>
+            <label>Origine
+                <select id="reac-genre">
+                    <option value="">Toutes</option><option value="voix">Voix</option><option value="bouton">Boutons</option>
+                    <option value="ecrit">Écrit</option><option value="jeu">Événements du jeu</option>
+                </select>
+            </label>
+            <label>Montrer
+                <select id="reac-etendue"><option value="commande">Jusqu'à la fin de la commande</option><option value="reaction">Jusqu'à la réaction</option><option value="tout">Jusqu'à la fin de la réplique</option></select>
+            </label>
+            <button type="button" id="reac-actualiser">Actualiser</button>
+            <label class="reac-fichier" title="temps_reaction.json envoyé par un autre joueur (dossier Backend/data)">Ouvrir un fichier
+                <input type="file" id="reac-fichier" accept=".json,application/json"></label>
+        </div>
+    </header>
+
+    <p class="reac-vide" id="reac-vide" role="status"></p>
+
+    <main id="reac-contenu" hidden>
+        <ul class="reac-legende" id="reac-legende" aria-label="Familles d'étapes et leur part du temps de réaction"></ul>
+        <section class="reac-graphe" aria-labelledby="reac-graphe-titre">
+            <div class="reac-barre-titre">
+                <h2 id="reac-graphe-titre"></h2>
+                <button type="button" id="reac-retour" hidden>Toutes les actions</button>
+            </div>
+            <div class="reac-axe" id="reac-axe" aria-hidden="true"></div>
+            <div class="reac-flammes" id="reac-flammes"></div>
+            <p class="reac-aide" id="reac-aide"></p>
+        </section>
+        <section class="reac-details" id="reac-details"></section>
+    </main>
+    <div class="reac-bulle" id="reac-bulle" role="tooltip" hidden></div>
+    <script src="reactivite.js"></script>
+</body>
+</html>
