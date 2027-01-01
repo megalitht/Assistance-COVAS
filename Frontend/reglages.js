@@ -386,6 +386,7 @@ window.COVAS_REGLAGES = (() => {
         if (minuterie) envoyerMaintenant();
         if (onglet === 'studio') quitterStudio();
         retirerCadre('hangar');                     // 49 hologrammes : inutile de les garder en vol
+        retirerCadre('reactivite');                 // les mesures sont relues à chaque ouverture
     }
 
     // ----------------------------------------------------------------
@@ -393,7 +394,7 @@ window.COVAS_REGLAGES = (() => {
     // ----------------------------------------------------------------
     const ATTENTE_ARRET_STUDIO = 5 * 60 * 1000;     // onglet quitté : la prise non gardée reste 5 min
     const NIVEAU_VEILLE = { niveau: -120, crete: -120, enregistre: false, duree: 0, plein: false, ouvert: false };
-    const TITRES = { studio: 'Studio vocal', hangar: 'Hangar des hologrammes', atelier: 'Atelier des plans' };
+    const TITRES = { studio: 'Studio vocal', hangar: 'Hangar des hologrammes', atelier: 'Atelier des plans', reactivite: 'Réactivité' };
     const cadres = {};
     const studio = { actif: false, file: Promise.resolve(), minuterie: 0 };
     let onglet = 'energie';
@@ -404,6 +405,7 @@ window.COVAS_REGLAGES = (() => {
         const type = vaisseau && window.COVAS_HOLOGRAMMES?.connu(vaisseau) ? vaisseau : '';
         if (nom === 'hangar') return 'hangar.html?integre' + (type ? '#' + type : '');
         if (nom === 'atelier') return 'atelier.html?integre' + (type ? '&vaisseau=' + type : '');
+        if (nom === 'reactivite') return 'reactivite.html?integre';
         return 'studio.html?integre';
     }
 
@@ -495,6 +497,7 @@ window.COVAS_REGLAGES = (() => {
         });
         document.querySelectorAll('[data-panneau]').forEach(p => { p.hidden = p.dataset.panneau !== nom; });
         if (avant === 'studio' && nom !== 'studio') quitterStudio();
+        if (avant === 'reactivite' && nom !== avant) retirerCadre(avant);      // relu à chaque ouverture
         if (avant === 'commandes' && nom !== 'commandes') window.COVAS_COMMANDES?.annuler();
         if (avant === 'son' && nom !== 'son') window.COVAS_SON?.quitter();
         if (nom === 'studio') entrerStudio();

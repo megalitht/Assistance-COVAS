@@ -29,4 +29,6 @@ Application/
 # Propre à chaque PC : réglage du modèle vocal mesuré, rapport de diagnostic, version installée
 Backend/data/voix_reglage.json
 Backend/data/diagnostic.txt
+Backend/data/temps_reaction.json
+Backend/data/temps_reaction.json.tmp
 Backend/data/edition.json

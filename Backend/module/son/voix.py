@@ -2,6 +2,7 @@ import asyncio
 import logging
 import pygame
 
+from module import chrono
 from module.son import audio, sons
 
 _log = logging.getLogger(__name__)
@@ -30,18 +31,21 @@ ouvrir_sortie()
 
 async def generer_et_jouer_voix(chemin_audio: str):
     try:
-        chemin = sons.trouver(chemin_audio)          # .mp3 ou .wav, quelle que soit l'extension écrite
-        if not chemin:
-            _log.warning(f"Fichier introuvable : {chemin_audio}")
-            return
+        with chrono.etape("Chargement du son", "voix"):
+            chemin = sons.trouver(chemin_audio)      # .mp3 ou .wav, quelle que soit l'extension écrite
+            if not chemin:
+                _log.warning(f"Fichier introuvable : {chemin_audio}")
+                return
 
-        ouvrir_sortie()
-        pygame.mixer.music.load(chemin)
-        pygame.mixer.music.play()
-        pygame.mixer.music.set_volume(audio.volume())    # à refaire après chaque chargement
+            ouvrir_sortie()
+            pygame.mixer.music.load(chemin)
+            pygame.mixer.music.play()
+            chrono.effet("son")
+            pygame.mixer.music.set_volume(audio.volume())    # à refaire après chaque chargement
 
-        while pygame.mixer.music.get_busy():
-            await asyncio.sleep(0.1)
+        with chrono.etape("Réplique", "voix"):
+            while pygame.mixer.music.get_busy():
+                await asyncio.sleep(0.1)
 
         pygame.mixer.music.unload()
 

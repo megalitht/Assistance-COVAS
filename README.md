@@ -30,6 +30,7 @@ Au premier démarrage, le COVAS mesure la vitesse du PC et choisit tout seul le 
 - **Conversations « RP »** : le COVAS répond à des questions sur l'univers et le vaisseau, et peut lancer la conversation tout seul selon le contexte du jeu.
 - **Politesse détectée** : « s'il te plaît » change la réplique choisie.
 - **Interface holographique** (HTML / CSS / JS) : navigation, combat (la page bascule en mode combat dès qu'on prend des dégâts), surface, journal de bord, communications, hologramme du vaisseau vu de dessus.
+- **Temps de réaction** (Réglages > Réactivité) : graphique en flammes de chaque action, étape par étape, pour voir ce qui fait attendre.
 - **Réglages intégrés** : modes d'énergie par vaisseau, commandes et séquences, choix du micro et de la sortie audio, **studio vocal** (enregistrement des répliques), **hangar des hologrammes** et **atelier des plans** (création d'un plan de vaisseau à partir d'une capture d'écran).
 
 ---
@@ -196,6 +197,7 @@ Assistance-COVAS/
 │       ├── pilotage/          Macros, lecture du .binds, touches virtuelles, pips, actions
 │       ├── interface/         Serveur WebSocket, réglages, terminal stylisé, plans
 │       ├── son/               Micro, sortie audio, lecture des voix
+│       ├── chrono.py          Temps de réaction, étape par étape
 │       └── studio/            Pont entre l'application et le studio vocal
 └── Frontend/
     ├── interface.html / .css / .js   Panneau holographique principal
@@ -203,6 +205,7 @@ Assistance-COVAS/
     ├── vaisseaux/                    Plans des vaisseaux (un fichier .js par type)
     ├── reglages*.js                  Fenêtre des réglages (énergie, commandes, son)
     ├── studio.html / .js / .css      Studio vocal
+    ├── reactivite.html / .js / .css  Graphique en flammes des temps de réaction
     ├── hangar.html                   Hangar des hologrammes
     ├── atelier.html / .js            Atelier des plans
     └── demo.js                       Simulation sans jeu ni backend
@@ -282,6 +285,18 @@ python app.py --verifier-voix
 ```
 
 Les erreurs sont écrites dans `Backend/data/covas.log`, et un rapport lisible dans `Backend/data/diagnostic.txt` (version, réglage et temps de réponse du modèle vocal, micro, dossiers du jeu, dernières phrases entendues avec la décision prise, derniers boutons). C'est ce fichier qu'un joueur doit envoyer quand « le COVAS ne comprend rien ».
+
+### Temps de réaction (graphique en flammes)
+
+**Réglages > Réactivité** montre, pour chaque action, le temps entre la fin de ta phrase (ou le clic) et la réaction du COVAS : la première touche envoyée au jeu, ou le premier son. Plus un bloc est large, plus l'étape prend de temps ; un clic sur une action l'agrandit et liste ses exécutions.
+
+- Chaque action est représentée par son exécution **médiane** (une vraie, pas une moyenne).
+- Étapes mesurées : silence de fin de phrase (`[voix] fin_de_phrase`), Whisper, compréhension, files d'attente, touches, attente du jeu, choix et chargement de la réplique.
+- Une phrase ignorée, ou un événement du journal que le COVAS ne commente pas, n'est pas gardé. Pour un événement du jeu, le chronomètre part quand le COVAS lit la ligne du journal (relu toutes les 0,5 s). Les alertes tirées de `Status.json` et les réactions automatiques ne sont pas mesurées.
+- Un programme (décollage, voyage…) est mesuré jusqu'à sa première touche ou parole.
+- Les 300 dernières mesures sont dans `Backend/data/temps_reaction.json`, phrases entendues comprises, sur ce PC seulement. Un joueur peut envoyer ce fichier : **Ouvrir un fichier** l'affiche, y compris dans un navigateur (`Frontend/reactivite.html`).
+
+Dans le code, `module/chrono.py` : `with chrono.etape("Nom", "famille"):` suffit pour ajouter une étape.
 
 Si Whisper comprend mal un mot qui revient souvent, ajouter une correction dans la liste `CORRECTIONS` de `module/dialogue/comprehension.py`, en s'aidant de la ligne « Entendu » de l'interface ou du rapport. Pour un synonyme ou une nouvelle façon de dire un ordre, compléter `data/jetons.json`.
 

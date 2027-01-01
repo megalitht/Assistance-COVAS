@@ -25,7 +25,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 
-from module import config
+from module import chrono, config
 from module.jeu import chasse
 from module.externe import edsm
 from module.externe.service import ServiceExterne, etat_vierge as externe_vierge
@@ -1704,6 +1704,7 @@ async def _traiter_ligne(ligne, en_direct):
         return
     if not en_direct:
         return        # rattrapage : on reconstruit l'état en silence
+    chrono.nommer(evenement.get("event"))
 
     sections, lignes, repliques = _lot["sections"], _lot["lignes"], _lot["repliques"]
     await _publier(*sections)
@@ -1842,7 +1843,11 @@ async def surveiller_logs(tts_queue, generer_replique_func):
                 lignes, reste = _lire_lignes_completes(journal, reste)
                 if lignes:
                     for numero, ligne in enumerate(lignes, 1):
-                        await _traiter_ligne(ligne, en_direct=not rattrapage)
+                        if rattrapage:
+                            await _traiter_ligne(ligne, en_direct=False)
+                        else:
+                            with chrono.mesurer("jeu"):    # gardée seulement si le COVAS réagit
+                                await _traiter_ligne(ligne, en_direct=True)
                         if numero % 500 == 0:
                             await asyncio.sleep(0)     # laisse respirer les autres tâches
                     continue

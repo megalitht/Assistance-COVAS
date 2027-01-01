@@ -54,6 +54,7 @@ class Phrase:
     fin: float
     appel: bool = False      # dite touche « appuyer pour parler » enfoncée : adressée au COVAS
     crete: float = 0.0       # crête avant mise à niveau (0 à 1)
+    fin_voix: float = None   # dernier son de voix : `fin` moins le silence attendu (module/chrono.py)
 
     @property
     def duree(self):
@@ -128,7 +129,9 @@ class Decoupeur:
         if voix * DUREE_TRAME < PAROLE_MIN:
             return None
         garde = len(trames) - max(0, silence - 3)        # ~0,1 s de silence en queue suffit
-        return _phrase(np.concatenate(trames[:garde]), debut, maintenant, appel)
+        phrase = _phrase(np.concatenate(trames[:garde]), debut, maintenant, appel)
+        phrase.fin_voix = maintenant - silence * DUREE_TRAME
+        return phrase
 
     def ajouter(self, trame, appui=None):
         """Une trame de 512 échantillons. appui : None (écoute permanente), True/False (état de la

@@ -22,6 +22,7 @@ import json
 import logging
 import time
 
+from module import chrono
 from module.pilotage import annonces
 from module.jeu import avaries
 from module.jeu import eloignement
@@ -193,11 +194,12 @@ def _contient(texte, debuts):
 async def attendre(condition, delai):
     """Attend jusqu'à `delai` secondes que condition() devienne vraie."""
     fin = time.monotonic() + delai
-    while time.monotonic() < fin:
-        if condition():
-            return True
-        await asyncio.sleep(0.15)
-    return condition()
+    with chrono.etape("Attente du jeu", "jeu"):
+        while time.monotonic() < fin:
+            if condition():
+                return True
+            await asyncio.sleep(0.15)
+        return condition()
 
 
 async def appuyer(nom, fois=1, duree=None):
@@ -216,7 +218,9 @@ async def confirmer(dire, action, poli=False, sens=None):
 
 async def preparer_jeu(dire):
     """Le jeu doit être au premier plan, sinon les touches partent ailleurs."""
-    if await asyncio.to_thread(macros.focaliser_jeu):
+    with chrono.etape("Jeu au premier plan", "jeu"):
+        devant = await asyncio.to_thread(macros.focaliser_jeu)
+    if devant:
         return True
     await refuser(dire, "refus_jeu_absent",
                   "Fenêtre d'Elite Dangerous introuvable : commande annulée")
@@ -248,11 +252,14 @@ async def _jouer_sequence(cle, dire):
     for etape in etapes:
         duree = commandes.duree_pause(etape)
         if duree is not None:
-            await asyncio.sleep(duree)
+            with chrono.etape("Pause de la séquence", "attente"):
+                await asyncio.sleep(duree)
             continue
         if not await appuyer(etape):
             return False                        # « stop »
-        await asyncio.sleep(modele["pause"])
+        if modele["pause"]:
+            with chrono.etape("Pause de la séquence", "attente"):
+                await asyncio.sleep(modele["pause"])
     return True
 
 
@@ -301,6 +308,8 @@ async def _lancer_programme(nom, coroutine, dire):
                              f"{nom} : « {_programme['nom']} » est déjà en cours "
                              "(dis « stop » pour l'annuler)")
 
+    fin_de_mesure = chrono.suspendre()      # temps de réaction : jusqu'à la première touche ou parole
+
     async def enveloppe():
         try:
             await coroutine
@@ -313,6 +322,8 @@ async def _lancer_programme(nom, coroutine, dire):
             await asyncio.to_thread(macros.relacher_tout)
             await logs.annoncer(f"{nom} : erreur interne, programme arrêté", "alerte")
             await dire("macro_echec", "refus")
+        finally:
+            fin_de_mesure()
 
     _programme["nom"] = nom
     _programme["tache"] = asyncio.create_task(enveloppe(), name=nom)

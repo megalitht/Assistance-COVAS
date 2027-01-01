@@ -239,6 +239,11 @@ class Api:
         except OSError as erreur:
             return {"erreur": f"rapport impossible à ouvrir ({erreur})"}
 
+    def temps_reaction(self):
+        """Réglages > Réactivité (Frontend/reactivite.html) : mesures de cette session et des précédentes."""
+        from module import chrono
+        return chrono.lire()
+
     # --- Mises à jour (écran d'accueil) : voir module/mise_a_jour.py -----------
     def maj_verifier(self, forcer=False):
         """Au lancement (forcer=False) : seulement si config.toml le permet. Bouton de l'accueil : toujours."""
@@ -305,6 +310,9 @@ def _nettoyer(api):
             macros.relacher_tout()
         except Exception:
             _log.exception("Fermeture")
+    chrono = sys.modules.get("module.chrono")
+    if chrono:
+        chrono.ecrire()             # mesures des dernières secondes
     try:
         api._pont.arreter()
     except Exception:

@@ -86,7 +86,7 @@ Name: "bureau"; Description: "Créer un raccourci sur le Bureau"
 [Files]
 ; Commun à toutes les versions (sans modèles vocaux ni bibliothèques NVIDIA)
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\module\modele_vocal_fr,\Backend\module\modele_vocal_vulkan,\Backend\data\studio\reglages.json,\Backend\data\edition.json,\Backend\data\voix_reglage.json,\Backend\data\diagnostic.txt"
+  Excludes: "\Backend\nvidia,\Backend\module\modele_vocal_turbo,\Backend\module\modele_vocal_fr,\Backend\module\modele_vocal_vulkan,\Backend\data\studio\reglages.json,\Backend\data\edition.json,\Backend\data\voix_reglage.json,\Backend\data\diagnostic.txt,\Backend\data\temps_reaction.json"
 ; Réglages de la voix du studio : jamais écrasés par une mise à jour (l'ami a pu étalonner sa voix)
 Source: "{#Source}\Backend\data\studio\reglages.json"; DestDir: "{app}\Backend\data\studio"; Flags: onlyifdoesntexist
 #if Edition != "alertes" && Edition != "maj"

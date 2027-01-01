@@ -10,3 +10,4 @@ la version, efface-les et écris celles de la suivante.
 - Une erreur de la carte graphique n'arrête plus l'écoute : le COVAS change de réglage et réécoute la phrase.
 - Pilote NVIDIA trop ancien : le COVAS le dit au démarrage, au lieu d'écouter lentement sur le processeur sans prévenir.
 - Compréhension : des ordres courts bien entendus ne sont plus jetés, et un « Covas » mal entendu devant un ordre clair compte.
+- Réglages > Réactivité : un graphique montre le temps de réaction de chaque action, étape par étape.
